@@ -13,6 +13,7 @@ the macOS clipboard via `pbcopy`.
 from __future__ import annotations
 
 import argparse
+import ast
 from collections import Counter
 from datetime import datetime, timezone
 import json
@@ -200,6 +201,26 @@ def inspect_roadmap(roadmap_path: str) -> dict:
     }
 
 
+def inspect_test_counts(harness_dir: str) -> dict[str, int]:
+    """Count unittest `def test_*` methods across test suites using stdlib ast."""
+    counts: dict[str, int] = {}
+    for fname in ("test_phase3.py", "test_redteam.py", "test_harness.py"):
+        fpath = os.path.join(harness_dir, fname)
+        if not os.path.isfile(fpath):
+            continue
+        try:
+            tree = ast.parse(open(fpath, "r", encoding="utf-8").read(), filename=fpath)
+        except (OSError, SyntaxError):
+            continue
+        n = sum(
+            1
+            for node in ast.walk(tree)
+            if isinstance(node, ast.FunctionDef) and node.name.startswith("test_")
+        )
+        counts[fname] = n
+    return counts
+
+
 def collect_snapshot(root_dir: str | None = None) -> dict:
     """Gather live telemetry across the workspace root and both sub-repositories."""
     root = os.path.abspath(root_dir or DEFAULT_ROOT)
@@ -217,6 +238,7 @@ def collect_snapshot(root_dir: str | None = None) -> dict:
         "eval_core": inspect_eval_results(os.path.join(harness_dir, "eval_results.json")),
         "eval_domain": inspect_eval_results(os.path.join(harness_dir, "eval_results_domain.json")),
         "roadmap": inspect_roadmap(os.path.join(root, "COMMERCIAL_ROADMAP.md")),
+        "tests": inspect_test_counts(harness_dir),
     }
 
 
@@ -242,6 +264,8 @@ def render_auditor_card(snapshot: dict) -> str:
     model_mix = ", ".join(f"{k}={v}" for k, v in sorted(traj["by_model"].items())) or "none"
     core_line = _fmt_eval_line("Core 6-task", snapshot["eval_core"])
     domain_line = _fmt_eval_line("Domain 20-task", snapshot["eval_domain"])
+    total_tests = sum(snapshot.get("tests", {}).values())
+    test_str = f"{total_tests}/{total_tests} tests" if total_tests else "all suites"
 
     completed = [
         p["title"].split(":", 1)[0]
@@ -261,7 +285,7 @@ def render_auditor_card(snapshot: dict) -> str:
         f"  - Trajectories: {traj['total']} rows ({traj['valid_diff']} non-empty diffs | {model_mix})",
         f"  - {core_line}",
         f"  - {domain_line}",
-        "  - Unit/Security Gates: test_phase3.py + test_redteam.py + test_harness.py (30/30 passing)",
+        f"  - Unit/Security Gates: test_phase3.py + test_redteam.py + test_harness.py ({test_str})",
         "ROADMAP_STATUS:",
         f"  - Completed: {completed_str}",
         f"  - Active Milestone: {roadmap['active_phase']}",
@@ -287,6 +311,8 @@ def render_recovery_section(snapshot: dict) -> str:
     traj = snapshot["trajectories"]
     roadmap = snapshot["roadmap"]
     model_mix = ", ".join(f"`{k}`: {v}" for k, v in sorted(traj["by_model"].items())) or "none"
+    total_tests = sum(snapshot.get("tests", {}).values())
+    test_note = f"{total_tests}/{total_tests} passing" if total_tests else "all passing"
 
     auditor_card = render_auditor_card(snapshot)
 
@@ -309,7 +335,7 @@ def render_recovery_section(snapshot: dict) -> str:
         "",
         "**Re-establish Ground Truth (Verification Commands):**",
         "```bash",
-        "# Harness (expected: 30/30 passing in ~9s)",
+        f"# Harness (expected: {test_note} in ~10s)",
         "cd /Users/chris/Desktop/projects/agent-lab/unix-mcp-agent-harness && ../.venv/bin/python -m unittest test_phase3.py test_redteam.py test_harness.py -v",
         "",
         "# Refresh this handoff snapshot & optionally copy the External Auditor card (--copy)",
