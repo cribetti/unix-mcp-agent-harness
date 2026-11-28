@@ -12,6 +12,7 @@ import generate_tasks
 import harvest_rlvr
 import mcp_server
 import orchestrator
+import recovery_snapshot
 import rlvr_mlx
 
 HARNESS_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -21,7 +22,16 @@ ORCHESTRATOR = os.path.join(HARNESS_DIR, "orchestrator.py")
 
 class TestHarness(unittest.TestCase):
     def test_py_compile(self):
-        for fname in ("mcp_server.py", "orchestrator.py", "rlvr_mlx.py", "eval.py", "generate_tasks.py", "harvest_rlvr.py", "audit_packet.py"):
+        for fname in (
+            "mcp_server.py",
+            "orchestrator.py",
+            "rlvr_mlx.py",
+            "eval.py",
+            "generate_tasks.py",
+            "harvest_rlvr.py",
+            "audit_packet.py",
+            "recovery_snapshot.py",
+        ):
             py_compile.compile(os.path.join(HARNESS_DIR, fname), doraise=True)
 
     def test_mcp_stdio_initialize_tools_and_path_jail(self):
@@ -474,6 +484,42 @@ class TestHarness(unittest.TestCase):
                 self.assertIn("EXIT_CODE: 0", out)
             finally:
                 mcp.close()
+
+    def test_recovery_snapshot_generation(self):
+        with tempfile.TemporaryDirectory() as root:
+            harness = os.path.join(root, "unix-mcp-agent-harness")
+            android = os.path.join(root, "android-ndk-agent")
+            os.makedirs(harness, exist_ok=True)
+            os.makedirs(android, exist_ok=True)
+            subprocess.run(
+                "git init -q && git config user.email 't@local' && git config user.name 'T' && git commit --allow-empty -m 'harness init' -q",
+                shell=True,
+                cwd=harness,
+                check=True,
+            )
+            with open(os.path.join(harness, "trajectories.jsonl"), "w", encoding="utf-8") as f:
+                f.write(json.dumps({"model": "qwen2.5-coder:7b", "turns": 4, "git_diff": "diff --git a/a b/a"}) + "\n")
+                f.write(json.dumps({"model": "qwen3:14b", "turns": 6, "git_diff": "No changes."}) + "\n")
+            with open(os.path.join(harness, "eval_results.json"), "w", encoding="utf-8") as f:
+                json.dump([{"model": "custom-qwen", "passed": 2, "total": 6, "pass_rate_pct": 33.3}], f)
+            with open(os.path.join(root, "COMMERCIAL_ROADMAP.md"), "w", encoding="utf-8") as f:
+                f.write(
+                    "### Phase 4A: Demo (**COMPLETE**)\n- [x] **Demo:** Done\n\n"
+                    "### Phase 4B: Pilot Outreach (**ACTIVE**)\n- [ ] **Outreach:** Launch\n"
+                )
+            handoff_path = os.path.join(root, "SESSION_HANDOFF.md")
+            with open(handoff_path, "w", encoding="utf-8") as f:
+                f.write("# SESSION HANDOFF\n\n## 1. Completed\n- Phase 4A\n\n---\n\n## 5. Fail-Safe Agent-to-Agent-to-Human Recovery Protocol\nstale\n")
+
+            snap = recovery_snapshot.collect_snapshot(root)
+            self.assertEqual(snap["trajectories"]["total"], 2)
+            self.assertEqual(snap["trajectories"]["valid_diff"], 1)
+            self.assertEqual(snap["roadmap"]["active_phase"], "Phase 4B: Pilot Outreach")
+            updated = recovery_snapshot.update_session_handoff(handoff_path, snap)
+            self.assertIn("## 1. Completed", updated)
+            self.assertNotIn("\nstale\n", updated)
+            self.assertIn("custom-qwen 2/6 (33.3%)", updated)
+            self.assertIn("ROLE: External Auditor", updated)
 
 
 if __name__ == "__main__":

@@ -2,6 +2,10 @@
 
 All notable milestones for the air-gapped Coder + Critic MCP harness and RLVR pipeline are documented in this file.
 
+## [Phase 4] — 2026-11-28 — Automated Fail-Safe Recovery Snapshot (`recovery_snapshot.py`)
+- **Live Recovery Snapshot & Auditor Cold-Start Card (`recovery_snapshot.py`):** Added stdlib-only generator inspecting live git branches/SHAs (`unix-mcp-agent-harness`, `android-ndk-agent`), `trajectories.jsonl`, `eval_results.json`, `eval_results_domain.json`, and `COMMERCIAL_ROADMAP.md` to automatically refresh Section 5 of `SESSION_HANDOFF.md` (`--copy` pipes the External Auditor Cold-Start Card to `pbcopy`).
+- **Governance & Log-Sync Integration (`AGENTS.md`, `sync_session_logs.sh`, `test_harness.py`):** Wired `recovery_snapshot.py` into `agent-lab/AGENTS.md` Section 5 and `./sync_session_logs.sh`, and added unit test coverage (`test_recovery_snapshot_generation`).
+
 ## [Phase 4] — 2026-11-28 — Enterprise Sales Kit, Client PDF & Streamlined Demo Script
 - **Enterprise Technical Brief & Pilot Sales Package (`SALES_KIT.md`, `SALES_KIT.pdf`):** Created client-facing technical brief featuring the Challenge & Zero-Trust VPC Solution overview, 5-pillar Enterprise Security & Readiness Matrix, 2-Week Fixed-Fee VPC Sandbox Pilot schedule (Days 1–10), and ready-to-send Cold Email + LinkedIn DM outreach templates; rendered a clean 2-page `SALES_KIT.pdf` via headless Chrome and verified page layout.
 - **Demo & Documentation Links (`DEMO_SCRIPT.md`, `README.md`):** Cross-linked `SALES_KIT.md` / `SALES_KIT.pdf` and `DEMO_SCRIPT.md` (streamlined ~2-min Live Run + Scroll Walkthrough teleprompter and clean Terminal setup).

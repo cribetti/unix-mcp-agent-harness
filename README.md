@@ -57,8 +57,11 @@ python3 orchestrator.py --workspace /path/to/repo --task /path/to/task.md --mode
 # Run the 3-act enterprise showcase (< 60s; add --pace 0.6 for 1080p screen recording — see DEMO_SCRIPT.md)
 python3 demo_showcase.py
 
-# Run fast offline Phase 3/4, adversarial red-team, and harness tests (30/30 passing in ~9s)
+# Run fast offline Phase 3/4, adversarial red-team, and harness tests (31/31 passing in ~9s)
 python3 -m unittest test_phase3.py test_redteam.py test_harness.py -v
+
+# Refresh SESSION_HANDOFF.md live recovery snapshot & copy External Auditor Cold-Start Card
+python3 recovery_snapshot.py --copy
 
 # Verify tamper-evident SHA-256 hash chain in a session's audit.jsonl
 python3 audit_logger.py --verify audit.jsonl
