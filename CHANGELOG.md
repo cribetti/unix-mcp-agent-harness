@@ -2,6 +2,10 @@
 
 All notable milestones for the air-gapped Coder + Critic MCP harness and RLVR pipeline are documented in this file.
 
+## [Phase 4] — 2026-11-28 — Automated Workspace Hygiene & Maintenance Loop (`maintenance_check.py`)
+- **One-Command Hygiene Runner (`maintenance_check.py`):** Added stdlib-only `<15s` maintenance script executing `test_redteam.py` + `test_phase3.py` + `test_harness.py`, `demo_showcase.py --pace 0` smoke verification, `SALES_KIT.md` vs `SALES_KIT.pdf` freshness/auto-regeneration, unfilled placeholder scanning (`Human Action Items`), and live `recovery_snapshot.py` refresh of `SESSION_HANDOFF.md`.
+- **Governance & Log-Sync Wiring (`AGENTS.md`, `sync_session_logs.sh`, `recovery_snapshot.py`, `test_harness.py`):** Integrated `maintenance_check.py` into `agent-lab/AGENTS.md` Section 5 and `./sync_session_logs.sh`, surfaced pending `SALES_KIT.md` placeholders + live verified test counts in `SESSION_HANDOFF.md`, and added `test_maintenance_check_helpers`.
+
 ## [Phase 4] — 2026-11-28 — Automated Fail-Safe Recovery Snapshot (`recovery_snapshot.py`)
 - **Live Recovery Snapshot & Auditor Cold-Start Card (`recovery_snapshot.py`):** Added stdlib-only generator inspecting live git branches/SHAs (`unix-mcp-agent-harness`, `android-ndk-agent`), `trajectories.jsonl`, `eval_results.json`, `eval_results_domain.json`, and `COMMERCIAL_ROADMAP.md` to automatically refresh Section 5 of `SESSION_HANDOFF.md` (`--copy` pipes the External Auditor Cold-Start Card to `pbcopy`).
 - **Governance & Log-Sync Integration (`AGENTS.md`, `sync_session_logs.sh`, `test_harness.py`):** Wired `recovery_snapshot.py` into `agent-lab/AGENTS.md` Section 5 and `./sync_session_logs.sh`, and added unit test coverage (`test_recovery_snapshot_generation`).

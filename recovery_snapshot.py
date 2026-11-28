@@ -209,7 +209,9 @@ def inspect_test_counts(harness_dir: str) -> dict[str, int]:
         if not os.path.isfile(fpath):
             continue
         try:
-            tree = ast.parse(open(fpath, "r", encoding="utf-8").read(), filename=fpath)
+            with open(fpath, "r", encoding="utf-8") as f:
+                source = f.read()
+            tree = ast.parse(source, filename=fpath)
         except (OSError, SyntaxError):
             continue
         n = sum(
@@ -221,11 +223,45 @@ def inspect_test_counts(harness_dir: str) -> dict[str, int]:
     return counts
 
 
-def collect_snapshot(root_dir: str | None = None) -> dict:
+def find_sales_kit_placeholders(sales_kit_path: str) -> list[str]:
+    """Scan SALES_KIT.md for unfilled asset/link placeholders (ignoring merge tags like [First Name])."""
+    if not os.path.isfile(sales_kit_path):
+        return []
+    with open(sales_kit_path, "r", encoding="utf-8") as f:
+        text = f.read()
+    matches = re.findall(r"\[(?:Link to [^\]\n]+|GitHub Repo Link|Your [^\]\n]+)\]", text)
+    return list(dict.fromkeys(matches))
+
+
+def build_human_action_items(placeholders: list[str]) -> list[str]:
+    """Translate unfilled SALES_KIT.md placeholders into concise Human Action Items."""
+    items: list[str] = []
+    if any("Demo Video" in p for p in placeholders):
+        items.append(
+            "Record 2-min walkthrough (`demo_showcase.py --pace 0.6` + `DEMO_SCRIPT.md`) "
+            "and fill `[Link to 2-Min Demo Video]` in `SALES_KIT.md`"
+        )
+    if "[GitHub Repo Link]" in placeholders:
+        items.append("Fill `[GitHub Repo Link]` in `SALES_KIT.md` (and re-run `maintenance_check.py` to refresh `SALES_KIT.pdf`)")
+    other = [p for p in placeholders if "Demo Video" not in p and p != "[GitHub Repo Link]"]
+    for p in other:
+        items.append(f"Fill `{p}` in `SALES_KIT.md`")
+    items.append("Launch Phase 4B NYC/remote fintech, health-tech & SaaS CTO/AppSec outreach with `SALES_KIT.pdf`")
+    return items
+
+
+def collect_snapshot(
+    root_dir: str | None = None,
+    *,
+    verified_tests: dict | None = None,
+    pdf_status: str | None = None,
+) -> dict:
     """Gather live telemetry across the workspace root and both sub-repositories."""
     root = os.path.abspath(root_dir or DEFAULT_ROOT)
     harness_dir = os.path.join(root, "unix-mcp-agent-harness")
     android_dir = os.path.join(root, "android-ndk-agent")
+    sales_kit_md = os.path.join(harness_dir, "SALES_KIT.md")
+    placeholders = find_sales_kit_placeholders(sales_kit_md)
 
     return {
         "root": root,
@@ -239,6 +275,10 @@ def collect_snapshot(root_dir: str | None = None) -> dict:
         "eval_domain": inspect_eval_results(os.path.join(harness_dir, "eval_results_domain.json")),
         "roadmap": inspect_roadmap(os.path.join(root, "COMMERCIAL_ROADMAP.md")),
         "tests": inspect_test_counts(harness_dir),
+        "verified_tests": verified_tests,
+        "sales_kit_placeholders": placeholders,
+        "human_action_items": build_human_action_items(placeholders),
+        "pdf_status": pdf_status,
     }
 
 
@@ -264,8 +304,16 @@ def render_auditor_card(snapshot: dict) -> str:
     model_mix = ", ".join(f"{k}={v}" for k, v in sorted(traj["by_model"].items())) or "none"
     core_line = _fmt_eval_line("Core 6-task", snapshot["eval_core"])
     domain_line = _fmt_eval_line("Domain 20-task", snapshot["eval_domain"])
-    total_tests = sum(snapshot.get("tests", {}).values())
-    test_str = f"{total_tests}/{total_tests} tests" if total_tests else "all suites"
+    vt = snapshot.get("verified_tests")
+    if isinstance(vt, dict) and vt.get("total"):
+        test_str = f"{vt['passed']}/{vt['total']} passing ({vt.get('elapsed_sec', '?')}s)"
+        if vt.get("demo_ok"):
+            test_str += " + demo_showcase.py OK"
+    else:
+        total_tests = sum(snapshot.get("tests", {}).values())
+        test_str = f"{total_tests}/{total_tests} tests" if total_tests else "all suites"
+    placeholders = snapshot.get("sales_kit_placeholders") or []
+    placeholder_note = ", ".join(placeholders) if placeholders else "none (ready to send)"
 
     completed = [
         p["title"].split(":", 1)[0]
@@ -289,6 +337,7 @@ def render_auditor_card(snapshot: dict) -> str:
         "ROADMAP_STATUS:",
         f"  - Completed: {completed_str}",
         f"  - Active Milestone: {roadmap['active_phase']}",
+        f"  - Pending SALES_KIT.md Placeholders: {placeholder_note}",
         "  - Human Checkpoint: Chris recording 2-min demo video (demo_showcase.py --pace 0.6 + DEMO_SCRIPT.md) before Phase 4B NYC/remote CTO & AppSec pilot outreach (SALES_KIT.pdf).",
         "MANDATORY_INVARIANTS:",
         "  1. Never weaken safe_path() (os.path.realpath + commonpath) or is_sensitive_path() in mcp_server.py, or safePath() (canonicalPath) in ToolBus.kt.",
@@ -311,8 +360,20 @@ def render_recovery_section(snapshot: dict) -> str:
     traj = snapshot["trajectories"]
     roadmap = snapshot["roadmap"]
     model_mix = ", ".join(f"`{k}`: {v}" for k, v in sorted(traj["by_model"].items())) or "none"
-    total_tests = sum(snapshot.get("tests", {}).values())
-    test_note = f"{total_tests}/{total_tests} passing" if total_tests else "all passing"
+    vt = snapshot.get("verified_tests")
+    if isinstance(vt, dict) and vt.get("total"):
+        test_note = f"{vt['passed']}/{vt['total']} passing ({vt.get('elapsed_sec', '?')}s)"
+        test_telemetry = f"`{vt['passed']}/{vt['total']}` passed (`{vt.get('elapsed_sec', '?')}s`)"
+        if vt.get("demo_ok"):
+            test_telemetry += " + `demo_showcase.py` OK"
+    else:
+        total_tests = sum(snapshot.get("tests", {}).values())
+        test_note = f"{total_tests}/{total_tests} passing" if total_tests else "all passing"
+        test_telemetry = f"`{total_tests}` discovered tests across `test_phase3.py`, `test_redteam.py`, `test_harness.py`"
+
+    placeholders = snapshot.get("sales_kit_placeholders") or []
+    placeholder_str = ", ".join(f"`{p}`" for p in placeholders) if placeholders else "None (all links filled)"
+    human_items = snapshot.get("human_action_items") or []
 
     auditor_card = render_auditor_card(snapshot)
 
@@ -322,9 +383,11 @@ def render_recovery_section(snapshot: dict) -> str:
         "",
         "### Live Workspace Telemetry",
         f"- **Git State:** `{_fmt_repo_line(h_repo)}` | `{_fmt_repo_line(a_repo)}`",
+        f"- **Test & Demo Gate:** {test_telemetry}",
         f"- **RLVR Dataset (`trajectories.jsonl`):** `{traj['total']}` trajectories (`{traj['valid_diff']}` non-empty diffs; {model_mix})",
         f"- **Latest Eval (`eval_results.json` / `eval_results_domain.json`):** {_fmt_eval_line('Core 6-task', snapshot['eval_core'])} | {_fmt_eval_line('Domain 20-task', snapshot['eval_domain'])}",
         f"- **Active Milestone (`COMMERCIAL_ROADMAP.md`):** `{roadmap['active_phase']}`",
+        f"- **Unfilled `SALES_KIT.md` Placeholders:** {placeholder_str}",
         "",
         "### A. Builder Cold-Start Instructions (IDE Agent Recovery)",
         "If the IDE crashes, context resets, or a new Builder session is opened, **read these exact files in order before modifying code:**",
@@ -352,9 +415,8 @@ def render_recovery_section(snapshot: dict) -> str:
         auditor_card,
         "```",
         "",
-        "### C. Current Human-in-the-Loop Checkpoint",
-        "1. **Immediate Action (Chris):** Record the 2-minute screen-capture walkthrough in `unix-mcp-agent-harness/` using `../.venv/bin/python demo_showcase.py --pace 0.6` and `DEMO_SCRIPT.md` (Terminal setup + iMovie 1080p voiceover export).",
-        "2. **Next Milestone — Phase 4B (Pilot Outreach & Lead Tracking):** Build a target lead list of mid-sized NYC and remote fintech, health-tech, and regulated SaaS engineering leaders (CTOs, VPs of Engineering, Heads of AppSec) and send Cold Email / LinkedIn DM outreach attaching `SALES_KIT.pdf` and the 2-minute demo video link.",
+        "### C. Current Human-in-the-Loop Checkpoint (Human Action Items)",
+        *[f"{idx}. {item}" for idx, item in enumerate(human_items, 1)],
         "",
     ]
     return "\n".join(lines)

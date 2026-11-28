@@ -60,6 +60,9 @@ python3 demo_showcase.py
 # Run fast offline Phase 3/4, adversarial red-team, and harness tests (31/31 passing in ~9s)
 python3 -m unittest test_phase3.py test_redteam.py test_harness.py -v
 
+# Run full hygiene loop (<15s: 32 tests + demo smoke check + PDF freshness + SESSION_HANDOFF.md snapshot)
+python3 maintenance_check.py
+
 # Refresh SESSION_HANDOFF.md live recovery snapshot & copy External Auditor Cold-Start Card
 python3 recovery_snapshot.py --copy
 

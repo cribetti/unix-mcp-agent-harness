@@ -10,6 +10,7 @@ import audit_packet
 import eval as eval_harness
 import generate_tasks
 import harvest_rlvr
+import maintenance_check
 import mcp_server
 import orchestrator
 import recovery_snapshot
@@ -31,6 +32,7 @@ class TestHarness(unittest.TestCase):
             "harvest_rlvr.py",
             "audit_packet.py",
             "recovery_snapshot.py",
+            "maintenance_check.py",
         ):
             py_compile.compile(os.path.join(HARNESS_DIR, fname), doraise=True)
 
@@ -520,6 +522,40 @@ class TestHarness(unittest.TestCase):
             self.assertNotIn("\nstale\n", updated)
             self.assertIn("custom-qwen 2/6 (33.3%)", updated)
             self.assertIn("ROLE: External Auditor", updated)
+
+    def test_maintenance_check_helpers(self):
+        parsed = maintenance_check.parse_unittest_summary(
+            "test_a ... ok\n\n----------------------------------------------------------------------\nRan 31 tests in 9.618s\n\nOK\n",
+            returncode=0,
+        )
+        self.assertTrue(parsed["ok"])
+        self.assertEqual((parsed["passed"], parsed["total"]), (31, 31))
+
+        failed = maintenance_check.parse_unittest_summary(
+            "Ran 10 tests in 1.2s\n\nFAILED (failures=2, errors=1)\n",
+            returncode=1,
+        )
+        self.assertFalse(failed["ok"])
+        self.assertEqual((failed["passed"], failed["failures"], failed["errors"]), (7, 2, 1))
+
+        with tempfile.TemporaryDirectory() as td:
+            md_path = os.path.join(td, "SALES_KIT.md")
+            pdf_path = os.path.join(td, "SALES_KIT.pdf")
+            with open(md_path, "w", encoding="utf-8") as f:
+                f.write("Hi [First Name] at [Company], watch **[Link to 2-Min Demo Video]** and **[GitHub Repo Link]**.\n")
+            self.assertTrue(maintenance_check.needs_pdf_regen(md_path, pdf_path))
+            with open(pdf_path, "wb") as f:
+                f.write(b"%PDF-1.4\n")
+            os.utime(md_path, (1000, 1000))
+            os.utime(pdf_path, (2000, 2000))
+            self.assertFalse(maintenance_check.needs_pdf_regen(md_path, pdf_path))
+            os.utime(md_path, (3000, 3000))
+            self.assertTrue(maintenance_check.needs_pdf_regen(md_path, pdf_path))
+
+            placeholders = recovery_snapshot.find_sales_kit_placeholders(md_path)
+            self.assertEqual(placeholders, ["[Link to 2-Min Demo Video]", "[GitHub Repo Link]"])
+            items = recovery_snapshot.build_human_action_items(placeholders)
+            self.assertTrue(any("Demo Video" in item for item in items))
 
 
 if __name__ == "__main__":
