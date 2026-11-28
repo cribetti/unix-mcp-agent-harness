@@ -16,3 +16,9 @@ audit.jsonl
 security.jsonl
 config.yaml
 deploy/logs/
+.env
+.env.*
+*.pem
+*.key
+*.mov
+*.mp4
