@@ -71,7 +71,7 @@ Designed for engineering and AppSec teams who want production-grade proof inside
 > Open to a 15-minute technical walkthrough this week to see if a 2-week fixed-fee VPC pilot makes sense for [Company]?
 >
 > Best,  
-> [Your Name]
+> Chris
 
 ### Template B — LinkedIn DM (CTO / VP Engineering / AppSec Lead)
 > Hi [First Name] — saw your work leading engineering at [Company]. Quick share: we just shipped an open-architecture, zero-trust MCP coding sandbox (`unix-mcp-agent-harness`) built for teams that can't risk repo prompt injections or cloud code egress.
