@@ -2,6 +2,10 @@
 
 All notable milestones for the air-gapped Coder + Critic MCP harness and RLVR pipeline are documented in this file.
 
+## [Phase 4] — 2026-11-28 — Enterprise Sales Kit, Client PDF & Streamlined Demo Script
+- **Enterprise Technical Brief & Pilot Sales Package (`SALES_KIT.md`, `SALES_KIT.pdf`):** Created client-facing technical brief featuring the Challenge & Zero-Trust VPC Solution overview, 5-pillar Enterprise Security & Readiness Matrix, 2-Week Fixed-Fee VPC Sandbox Pilot schedule (Days 1–10), and ready-to-send Cold Email + LinkedIn DM outreach templates; rendered a clean 2-page `SALES_KIT.pdf` via headless Chrome and verified page layout.
+- **Demo & Documentation Links (`DEMO_SCRIPT.md`, `README.md`):** Cross-linked `SALES_KIT.md` / `SALES_KIT.pdf` and `DEMO_SCRIPT.md` (streamlined ~2-min Live Run + Scroll Walkthrough teleprompter and clean Terminal setup).
+
 ## [Phase 4] — 2026-11-28 — 3-Act Enterprise Demo Showcase & Narration Script
 - **One-Command Showcase (`demo_showcase.py`):** Built self-contained, 1080p-formatted, `< 60s` 3-act executive showcase exercising live `mcp_server.py`, `gcc -pthread`, `safe_path()`/`is_sensitive_path()`, and `audit_logger.py --verify`:
   - **Act 1:** Isolates a temporary repo with a deterministic 8-thread C data race (`EXIT_CODE: 134`) and hidden `.env` secrets, applies a surgical `pthread_mutex_lock`/`unlock` patch via `MCPClient`, and verifies `EXIT_CODE: 0` + Critic approval with diff preview.
