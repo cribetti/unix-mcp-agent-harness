@@ -57,6 +57,9 @@ python3 orchestrator.py --workspace /path/to/repo --task /path/to/task.md --mode
 # Run the 3-act enterprise showcase (< 60s; add --pace 0.6 for 1080p screen recording — see DEMO_SCRIPT.md)
 python3 demo_showcase.py
 
+# Run the showcase inside the hardened --network=none --read-only UID 10001 container
+python3 demo_showcase.py --docker
+
 # Run fast offline Phase 3/4, adversarial red-team, and harness tests (31/31 passing in ~9s)
 python3 -m unittest test_phase3.py test_redteam.py test_harness.py -v
 

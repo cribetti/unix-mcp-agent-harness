@@ -26,8 +26,11 @@ The default `docker-compose.yml` enforces `user: "10001:10001"`, `read_only: tru
 ```bash
 docker compose build agent-sandbox
 
-# Run the built-in red-team & Phase 3 verification suites inside the air-gapped container
-docker compose run --rm --entrypoint python agent-sandbox -m unittest test_redteam.py test_phase3.py test_harness.py -v
+# Build image (uses .dockerignore to exclude local .gguf/weights)
+docker build -t unix-mcp-agent-harness:enterprise -f ../deploy/Dockerfile ..
+
+# Run the built-in red-team suite inside the air-gapped container (Compose or Docker CLI)
+docker compose run --rm -e MCP_AUDIT_LOG= -e MCP_SECURITY_LOG= --entrypoint python agent-sandbox -m unittest test_redteam.py -v
 ```
 
 Expected output: every path-traversal, symlink-escape, `.env`/secret-isolation, command-injection, provider-routing, and audit-chain integrity test passes with `OK` under `network_mode: none`.
@@ -126,7 +129,7 @@ docker compose run --rm --entrypoint python agent-sandbox /app/audit_logger.py -
 | Control | Setting |
 | :--- | :--- |
 | Non-root execution | `user: "10001:10001"` (no login shell) |
-| Immutable container rootfs | `read_only: true` + `tmpfs` for `/tmp` (`nosuid,nodev`) & `/home/agent` (`noexec,nosuid,nodev`) |
+| Immutable container rootfs | `read_only: true` + `tmpfs` for `/tmp` (`exec,nosuid,nodev`) & `/home/agent` (`noexec,nosuid,nodev`) |
 | Network isolation | `network_mode: none` by default (`docker-compose.vpc.yml` for `internal: true` Ollama sidecar) |
 | Privilege escalation | `security_opt: ["no-new-privileges:true"]` |
 | Linux capabilities | `cap_drop: [ALL]` |

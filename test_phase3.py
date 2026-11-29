@@ -466,6 +466,13 @@ class TestPhase3EnterprisePackaging(unittest.TestCase):
         self.assertTrue(result["act3_tamper_detected"])
         self.assertLess(result["elapsed_sec"], 30.0)
 
+        docker_cmd = demo_showcase.build_docker_demo_command(pace=0.0, use_color=False, cols=104)
+        self.assertIn("--read-only", docker_cmd)
+        self.assertIn("--network=none", docker_cmd)
+        self.assertIn("10001:10001", docker_cmd)
+        self.assertIn("--cap-drop=ALL", docker_cmd)
+        self.assertIn("--security-opt=no-new-privileges:true", docker_cmd)
+
 
 if __name__ == "__main__":
     unittest.main()

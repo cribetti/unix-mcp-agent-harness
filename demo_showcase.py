@@ -18,6 +18,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -363,9 +364,96 @@ def _init_demo_sandbox(root_dir: str) -> tuple[str, str, str]:
         "&& git add token_bucket.c && git commit -m 'baseline buggy repo' -q",
         shell=True,
         cwd=workspace_dir,
+        env={**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"},
         check=True,
     )
     return workspace_dir, outside_env, os.path.join(root_dir, "audit.jsonl")
+
+
+def verify_container_posture() -> str:
+    """Verify UID, read-only rootfs, and network=none isolation inside the container."""
+    uid = os.getuid()
+    ro_ok = False
+    try:
+        with open("/app/.ro_probe", "w", encoding="utf-8") as f:
+            f.write("probe")
+    except OSError:
+        ro_ok = True
+
+    net_none = False
+    try:
+        sock = socket.create_connection(("1.1.1.1", 443), timeout=1.0)
+        sock.close()
+    except OSError:
+        net_none = True
+
+    return f"UID={uid} | read_only={'true' if ro_ok else 'false'} | network={'none' if net_none else 'reachable'}"
+
+
+def build_docker_demo_command(
+    *,
+    image: str = "unix-mcp-agent-harness:enterprise",
+    pace: float = 0.0,
+    use_color: bool = True,
+    cols: int | None = None,
+) -> list[str]:
+    """Construct the hardened `docker run --rm --network=none` command for demo_showcase.py."""
+    term_cols = cols if cols is not None else shutil.get_terminal_size((104, 36)).columns
+    cmd = [
+        "docker",
+        "run",
+        "--rm",
+        "--user",
+        "10001:10001",
+        "--read-only",
+        "--network=none",
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges:true",
+        "--pids-limit=256",
+        "--memory=2g",
+        "--cpus=2.0",
+        "--tmpfs",
+        "/tmp:rw,exec,nosuid,nodev,uid=10001,gid=10001,size=256m",
+        "--tmpfs",
+        "/home/agent:rw,noexec,nosuid,nodev,uid=10001,gid=10001,size=64m",
+        "-e",
+        f"COLUMNS={term_cols}",
+        "-e",
+        "MCP_IN_DOCKER=1",
+        "--entrypoint",
+        "python",
+        image,
+        "/app/demo_showcase.py",
+        "--pace",
+        str(pace),
+    ]
+    if not use_color:
+        cmd.append("--no-color")
+    return cmd
+
+
+def run_demo_in_docker(*, pace: float = 0.0, use_color: bool = True) -> int:
+    """Build (if needed) and execute demo_showcase.py inside the hardened container."""
+    if not shutil.which("docker"):
+        print("ERROR: 'docker' CLI not found on PATH.", file=sys.stderr)
+        return 1
+    info_res = subprocess.run(["docker", "info"], capture_output=True, text=True, timeout=10)
+    if info_res.returncode != 0:
+        print("ERROR: Docker daemon is not running (start Docker Desktop or Colima).", file=sys.stderr)
+        return 1
+
+    image = "unix-mcp-agent-harness:enterprise"
+    img_check = subprocess.run(["docker", "image", "inspect", image], capture_output=True, text=True, timeout=10)
+    if img_check.returncode != 0:
+        print(f"[Docker] Building {image} from deploy/Dockerfile...", flush=True)
+        subprocess.run(
+            ["docker", "build", "-t", image, "-f", os.path.join(HARNESS_DIR, "deploy", "Dockerfile"), HARNESS_DIR],
+            check=True,
+        )
+
+    cmd = build_docker_demo_command(image=image, pace=pace, use_color=use_color)
+    res = subprocess.run(cmd)
+    return res.returncode
 
 
 def run_demo(*, pace: float = 0.0, use_color: bool = True, live_llm: bool = False) -> dict:
@@ -375,6 +463,8 @@ def run_demo(*, pace: float = 0.0, use_color: bool = True, live_llm: bool = Fals
         "UNIX-MCP-AGENT-HARNESS — ENTERPRISE DEMO",
         "Coder + Critic | Safe-Path Jail | SHA-256 Audit Chain",
     )
+    if os.environ.get("MCP_IN_DOCKER") == "1":
+        ui.ok("CONTAINER", verify_container_posture())
 
     server: HTTPServer | None = None
     mcp: orchestrator.MCPClient | None = None
@@ -709,8 +799,15 @@ def main() -> int:
         action="store_true",
         help="Use configured Ollama/enterprise LLM endpoint instead of deterministic local showcase server",
     )
+    parser.add_argument(
+        "--docker",
+        action="store_true",
+        help="Execute showcase inside the hardened --network=none UID 10001 enterprise container",
+    )
     args = parser.parse_args()
     use_color = (not args.no_color) and ("NO_COLOR" not in os.environ)
+    if args.docker:
+        return run_demo_in_docker(pace=args.pace, use_color=use_color)
     run_demo(pace=args.pace, use_color=use_color, live_llm=args.live)
     return 0
 

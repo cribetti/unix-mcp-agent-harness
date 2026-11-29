@@ -2,6 +2,15 @@
 
 All notable milestones for the air-gapped Coder + Critic MCP harness and RLVR pipeline are documented in this file.
 
+## [Phase 4] — 2026-11-29 — Live Docker Verification & `--docker` Showcase Mode
+- **Container Runtime Hardening & Fixes (`.dockerignore`, `deploy/Dockerfile`, `deploy/docker-compose*.yml`, `deploy/QUICKSTART.md`):**
+  - Added `.dockerignore` trimming build context to `1.027MB`.
+  - Added `demo_showcase.py` to `deploy/Dockerfile` and removed hardcoded `/var/log/agent-sandbox` `ENV` paths from the image so `--read-only` runs without a log bind mount work out of the box (while `docker-compose*.yml` retains `./logs:/var/log/agent-sandbox`).
+  - Added `exec,uid=10001,gid=10001` on `/tmp` `tmpfs` and `uid=10001,gid=10001` on `/home/agent` `tmpfs` in `deploy/docker-compose.yml` and `deploy/docker-compose.vpc.yml` so `compile_and_test` executes binaries cleanly under `--read-only` + non-root `UID 10001`, and updated `deploy/QUICKSTART.md`.
+- **Live Verification & Showcase `--docker` Flag (`demo_showcase.py`, `test_phase3.py`):**
+  - Live-tested via Colima (`Server Version: 29.5.2`): verified non-root `UID = 10001`, `--read-only` rootfs rejection (`Read-only file system`), `--network=none` isolation (`Network is unreachable`), `7/7` `test_redteam.py` inside the container, and `audit_logger.py --verify` (`7` hash-chained entries).
+  - Added `--docker` CLI mode and `verify_container_posture()` / `build_docker_demo_command()` to `demo_showcase.py` (`UID=10001 | read_only=true | network=none`), plus unit coverage in `test_phase3.py`.
+
 ## [Phase 4] — 2026-11-28 — Automated Workspace Hygiene & Maintenance Loop (`maintenance_check.py`)
 - **One-Command Hygiene Runner (`maintenance_check.py`):** Added stdlib-only `<15s` maintenance script executing `test_redteam.py` + `test_phase3.py` + `test_harness.py`, `demo_showcase.py --pace 0` smoke verification, `SALES_KIT.md` vs `SALES_KIT.pdf` freshness/auto-regeneration, unfilled placeholder scanning (`Human Action Items`), and live `recovery_snapshot.py` refresh of `SESSION_HANDOFF.md`.
 - **Governance & Log-Sync Wiring (`AGENTS.md`, `sync_session_logs.sh`, `recovery_snapshot.py`, `test_harness.py`):** Integrated `maintenance_check.py` into `agent-lab/AGENTS.md` Section 5 and `./sync_session_logs.sh`, surfaced pending `SALES_KIT.md` placeholders + live verified test counts in `SESSION_HANDOFF.md`, and added `test_maintenance_check_helpers`.

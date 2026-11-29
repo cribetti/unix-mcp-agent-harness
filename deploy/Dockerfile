@@ -12,8 +12,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     MCP_WORKSPACE=/workspace \
     MCP_SANDBOX=host \
-    MCP_AUDIT_LOG=/var/log/agent-sandbox/audit.jsonl \
-    MCP_SECURITY_LOG=/var/log/agent-sandbox/security.jsonl \
     LLM_PROVIDER=ollama \
     LLM_BASE_URL=http://ollama:11434/v1 \
     LLM_MODEL=qwen2.5-coder:7b
@@ -45,6 +43,7 @@ COPY --chown=10001:10001 \
     orchestrator.py \
     providers.py \
     audit_logger.py \
+    demo_showcase.py \
     eval.py \
     test_redteam.py \
     test_harness.py \
