@@ -309,6 +309,8 @@ def render_auditor_card(snapshot: dict) -> str:
         test_str = f"{vt['passed']}/{vt['total']} passing ({vt.get('elapsed_sec', '?')}s)"
         if vt.get("demo_ok"):
             test_str += " + demo_showcase.py OK"
+        if vt.get("docker_status") == "passed":
+            test_str += " + Docker UID=10001 OK"
     else:
         total_tests = sum(snapshot.get("tests", {}).values())
         test_str = f"{total_tests}/{total_tests} tests" if total_tests else "all suites"
@@ -366,6 +368,8 @@ def render_recovery_section(snapshot: dict) -> str:
         test_telemetry = f"`{vt['passed']}/{vt['total']}` passed (`{vt.get('elapsed_sec', '?')}s`)"
         if vt.get("demo_ok"):
             test_telemetry += " + `demo_showcase.py` OK"
+        if vt.get("docker_status") == "passed":
+            test_telemetry += " + Docker (`UID=10001`, `read_only`, `network=none`) OK"
     else:
         total_tests = sum(snapshot.get("tests", {}).values())
         test_note = f"{total_tests}/{total_tests} passing" if total_tests else "all passing"

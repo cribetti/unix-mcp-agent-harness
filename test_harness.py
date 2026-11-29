@@ -557,6 +557,33 @@ class TestHarness(unittest.TestCase):
             items = recovery_snapshot.build_human_action_items(placeholders)
             self.assertTrue(any("Demo Video" in item for item in items))
 
+            # Verify orphan-file and internal markdown-link checks catch missing references/links
+            h_dir = os.path.join(td, "unix-mcp-agent-harness")
+            a_dir = os.path.join(td, "android-ndk-agent")
+            os.makedirs(h_dir, exist_ok=True)
+            os.makedirs(a_dir, exist_ok=True)
+            with open(os.path.join(h_dir, "README.md"), "w", encoding="utf-8") as f:
+                f.write("Uses [mod.py](mod.py).\n")
+            with open(os.path.join(h_dir, "mod.py"), "w", encoding="utf-8") as f:
+                f.write("x = 1\n")
+            with open(os.path.join(a_dir, "README.md"), "w", encoding="utf-8") as f:
+                f.write("Android.\n")
+            self.assertTrue(maintenance_check.check_orphaned_files(td)["ok"])
+            link_ok = maintenance_check.verify_markdown_links(td, rel_docs=("unix-mcp-agent-harness/README.md",))
+            self.assertTrue(link_ok["ok"])
+
+            with open(os.path.join(h_dir, "orphan.py"), "w", encoding="utf-8") as f:
+                f.write("y = 2\n")
+            orphan_fail = maintenance_check.check_orphaned_files(td)
+            self.assertFalse(orphan_fail["ok"])
+            self.assertEqual(orphan_fail["orphans"], ["unix-mcp-agent-harness/orphan.py"])
+
+            with open(os.path.join(h_dir, "README.md"), "w", encoding="utf-8") as f:
+                f.write("Broken [missing](does_not_exist.md).\n")
+            link_fail = maintenance_check.verify_markdown_links(td, rel_docs=("unix-mcp-agent-harness/README.md",))
+            self.assertFalse(link_fail["ok"])
+            self.assertEqual(len(link_fail["broken"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

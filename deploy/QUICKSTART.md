@@ -21,16 +21,23 @@ mkdir -p ../workspace logs && chmod 777 logs
 
 ## 2. Build & Self-Verify the Air-Gapped Container (`network_mode: none`) (60 seconds)
 
-The default `docker-compose.yml` enforces `user: "10001:10001"`, `read_only: true`, `network_mode: none`, `cap_drop: [ALL]`, `no-new-privileges:true`, and a read-only `/workspace` mount:
+The default [`docker-compose.yml`](docker-compose.yml) (built from [`Dockerfile`](Dockerfile), with [`docker-compose.vpc.yml`](docker-compose.vpc.yml) for sidecar/VPC routing; see also [`README.md`](../README.md)) enforces `user: "10001:10001"`, `read_only: true`, `network_mode: none`, `cap_drop: [ALL]`, `no-new-privileges:true`, and a read-only `/workspace` mount:
 
 ```bash
+# Build image (uses ../.dockerignore to exclude local .gguf/weights)
 docker compose build agent-sandbox
-
-# Build image (uses .dockerignore to exclude local .gguf/weights)
-docker build -t unix-mcp-agent-harness:enterprise -f ../deploy/Dockerfile ..
+# Or via Docker CLI directly:
+docker build -t unix-mcp-agent-harness:enterprise -f Dockerfile ..
 
 # Run the built-in red-team suite inside the air-gapped container (Compose or Docker CLI)
 docker compose run --rm -e MCP_AUDIT_LOG= -e MCP_SECURITY_LOG= --entrypoint python agent-sandbox -m unittest test_redteam.py -v
+docker run --rm --user 10001:10001 --read-only --network=none --cap-drop=ALL --security-opt=no-new-privileges:true \
+  --tmpfs /tmp:rw,exec,nosuid,nodev,uid=10001,gid=10001,size=256m \
+  --tmpfs /home/agent:rw,noexec,nosuid,nodev,uid=10001,gid=10001,size=64m \
+  --entrypoint python unix-mcp-agent-harness:enterprise -m unittest test_redteam.py -v
+
+# One-command 3-act enterprise showcase inside the locked-down container:
+../../.venv/bin/python ../demo_showcase.py --docker
 ```
 
 Expected output: every path-traversal, symlink-escape, `.env`/secret-isolation, command-injection, provider-routing, and audit-chain integrity test passes with `OK` under `network_mode: none`.

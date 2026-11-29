@@ -2,6 +2,13 @@
 
 All notable milestones for the air-gapped Coder + Critic MCP harness and RLVR pipeline are documented in this file.
 
+## [Phase 4] — 2026-11-29 — Whole-Workspace Audit & Permanent Hygiene Guardrails
+- **Cross-Repo File, Link & Stale-Doc Audit (`README.md`, `AGENTS.md`, `SALES_KIT.md`, `SALES_KIT.pdf`, `deploy/QUICKSTART.md`, `android-ndk-agent/`):**
+  - Inventoried all tracked files across `unix-mcp-agent-harness` (`32` tracked files) and `android-ndk-agent` (`21` tracked files), updated stale test counts (`32/32` combined, `19/19` `test_harness.py`) across `README.md` / `SALES_KIT.md` (auto-regenerating `SALES_KIT.pdf`), documented all Phase 2–4 & Android test/config artifacts in `README.md` and `AGENTS.md`, and added direct `docker run` + `demo_showcase.py --docker` commands to `deploy/QUICKSTART.md`.
+- **Permanent Hygiene & Governance Rules (`maintenance_check.py`, `recovery_snapshot.py`, `agent-lab/AGENTS.md`, `test_harness.py`):**
+  - Upgraded `maintenance_check.py` to 7 automated gates: (1) `32/32` unit/red-team/Phase 3 tests, (2) `demo_showcase.py --pace 0`, (3) `check_orphaned_files()` across both repos, (4) `verify_markdown_links()` across 8 docs, (5) live `run_docker_smoke_check()` (`UID=10001 | read_only=true | network=none | test_redteam + demo_showcase/audit_logger`) when Docker is available, (6) `SALES_KIT.pdf` freshness, and (7) `SESSION_HANDOFF.md` snapshot refresh.
+  - Added the **Full-Workspace Audit Rule** to `agent-lab/AGENTS.md` and unit test coverage for orphan/link checks in `test_harness.py`.
+
 ## [Phase 4] — 2026-11-29 — Live Docker Verification & `--docker` Showcase Mode
 - **Container Runtime Hardening & Fixes (`.dockerignore`, `deploy/Dockerfile`, `deploy/docker-compose*.yml`, `deploy/QUICKSTART.md`):**
   - Added `.dockerignore` trimming build context to `1.027MB`.

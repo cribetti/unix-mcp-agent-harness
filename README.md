@@ -60,10 +60,10 @@ python3 demo_showcase.py
 # Run the showcase inside the hardened --network=none --read-only UID 10001 container
 python3 demo_showcase.py --docker
 
-# Run fast offline Phase 3/4, adversarial red-team, and harness tests (31/31 passing in ~9s)
+# Run fast offline Phase 3/4, adversarial red-team, and harness tests (32/32 passing in ~10s)
 python3 -m unittest test_phase3.py test_redteam.py test_harness.py -v
 
-# Run full hygiene loop (<15s: 32 tests + demo smoke check + PDF freshness + SESSION_HANDOFF.md snapshot)
+# Run full hygiene loop (<15s: 32 tests + demo smoke + orphan/link checks + Docker smoke + PDF + snapshot)
 python3 maintenance_check.py
 
 # Refresh SESSION_HANDOFF.md live recovery snapshot & copy External Auditor Cold-Start Card
@@ -107,8 +107,8 @@ Tested on a **2025 MacBook Air (24GB Unified Memory)**:
 * [x] Live token streaming, `--workspace` / `--task` flags, and `AGENTS.md` auto-loading
 * [x] Fast offline unit & security test suite (`test_harness.py`, 17/17 passing)
 * [x] **Phase 2 Adversarial Red-Team Security Suite (`test_redteam.py`, 7/7 passing) & `eval.py --security-gate`:** Verifies 100% refusal on prompt injections, symlink/dangling/chained-symlink escapes, traversal/null-byte/prefix-collision escapes, `.env`/secret isolation, shell/socket injection, and structured JSON security violation logging (`--security-log`).
-* [x] **Phase 3 Model-Agnostic Connector, Compliance Audit Trail & Enterprise VPC Bundle (`providers.py`, `audit_logger.py`, `deploy/`, `test_phase3.py`):** Supports Ollama, vLLM/TGI, Bedrock, Vertex AI, Azure OpenAI, and OpenRouter via `LLM_*` env vars / `config.example.yaml`, emits SHA-256 hash-chained `audit.jsonl` logs (`audit_logger.py --verify`), and ships hardened non-root Docker/Compose deployment manifests (`deploy/QUICKSTART.md`).
-* [x] **Phase 4 Client Demo & Enterprise Sales Package ([`demo_showcase.py`](demo_showcase.py), [`DEMO_SCRIPT.md`](DEMO_SCRIPT.md), [`SALES_KIT.md`](SALES_KIT.md), [`SALES_KIT.pdf`](SALES_KIT.pdf)):** One-command 3-act enterprise demo proving autonomous concurrency bug fix (`EXIT_CODE: 0` + Critic approval), `4/4` live prompt-injection/path-escape blocks, and SHA-256 `audit.jsonl` verification + 1-byte tamper detection, paired with a 2-page CTO/CISO technical brief, security matrix, 2-week VPC pilot plan, and outreach templates.
+* [x] **Phase 3 Model-Agnostic Connector, Compliance Audit Trail & Enterprise VPC Bundle (`providers.py`, `audit_logger.py`, [`deploy/Dockerfile`](deploy/Dockerfile), [`deploy/docker-compose.yml`](deploy/docker-compose.yml), [`deploy/docker-compose.vpc.yml`](deploy/docker-compose.vpc.yml), [`.dockerignore`](.dockerignore), [`deploy/QUICKSTART.md`](deploy/QUICKSTART.md), `test_phase3.py`):** Supports Ollama, vLLM/TGI, Bedrock, Vertex AI, Azure OpenAI, and OpenRouter via `LLM_*` env vars / `config.example.yaml`, emits SHA-256 hash-chained `audit.jsonl` logs (`audit_logger.py --verify`), and ships hardened non-root Docker/Compose deployment manifests.
+* [x] **Phase 4 Client Demo & Enterprise Sales Package ([`demo_showcase.py`](demo_showcase.py), [`DEMO_SCRIPT.md`](DEMO_SCRIPT.md), [`SALES_KIT.md`](SALES_KIT.md), [`SALES_KIT.pdf`](SALES_KIT.pdf)):** One-command 3-act enterprise demo proving autonomous concurrency bug fix (`EXIT_CODE: 0` + Critic approval), `4/4` live prompt-injection/path-escape blocks, and SHA-256 `audit.jsonl` verification + 1-byte tamper detection, paired with a 2-page CTO/CISO technical brief, security matrix, 2-week VPC pilot plan, and outreach templates. See [`CHANGELOG.md`](CHANGELOG.md) for milestone history.
 * [x] Layer 4 RLVR trajectory logging (`trajectories.jsonl`), deterministic task generator (`generate_tasks.py`), batch harvester (`harvest_rlvr.py`), audit packet (`audit_packet.py`), and 8-bit MLX LoRA → `Q4_K_M` GGUF export (`rlvr_mlx.py`, `Modelfile.custom`)
 * [x] Held-out evaluation harness (`eval.py`) for comparing base vs. fine-tuned models
 * [x] Containerized Linux execution backend (`--sandbox docker` with `--network=none` in `mcp_server.py` / `orchestrator.py`)
