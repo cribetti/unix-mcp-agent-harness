@@ -104,8 +104,13 @@ TASK_SPEC = (
 )
 
 
-MAX_COLS = 72
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def resolve_max_cols() -> int:
+    """Compute display width from live terminal size, clamped between 72 and 108 columns."""
+    cols = shutil.get_terminal_size((104, 36)).columns - 2
+    return max(72, min(108, cols))
 
 
 def format_display_path(path: str, tmp_parent: str) -> str:
@@ -131,7 +136,7 @@ def scrub_display_text(text: str, tmp_parent: str) -> str:
     return out
 
 
-def clamp_line(line: str, max_cols: int = MAX_COLS) -> str:
+def clamp_line(line: str, max_cols: int = 102) -> str:
     """Ensure a single rendered line never exceeds max_cols."""
     if len(line) <= max_cols:
         return line
@@ -139,10 +144,11 @@ def clamp_line(line: str, max_cols: int = MAX_COLS) -> str:
 
 
 class Palette:
-    """Executive 24-bit TrueColor pill palette tuned for 72-col 1080p terminal recordings."""
+    """Executive 24-bit TrueColor pill palette adapting dynamically to terminal width (72–108 cols)."""
 
-    def __init__(self, enabled: bool = True):
+    def __init__(self, enabled: bool = True, max_cols: int | None = None):
         self.enabled = enabled
+        self.max_cols = max_cols if max_cols is not None else resolve_max_cols()
         self.RESET = "\033[0m" if enabled else ""
         self.BOLD = "\033[1m" if enabled else ""
         self.CYAN = "\033[38;2;56;189;248m" if enabled else ""       # #38BDF8 Ice Cyan
@@ -161,7 +167,7 @@ class Palette:
         self.PILL_EMERALD = "\033[1;38;2;15;23;42;48;2;52;211;153m" if enabled else ""
 
     def banner(self, title: str, subtitle: str = "") -> None:
-        inner = MAX_COLS - 2  # 70 inner chars => 72 total columns
+        inner = self.max_cols - 2
         bar = "═" * inner
         t_clean = clamp_line(title, inner - 2)
         print(f"\n{self.CYAN}{self.BOLD}╔{bar}╗{self.RESET}", flush=True)
@@ -174,16 +180,16 @@ class Palette:
     def act(self, number: int, title: str, detail: str | list[str]) -> None:
         pill = f" ACT {number} " if self.enabled else f"[ACT {number}]"
         prefix_len = len(pill) + 3
-        t_clean = clamp_line(title, MAX_COLS - prefix_len)
+        t_clean = clamp_line(title, self.max_cols - prefix_len)
         print(f"\n  {self.PILL_CYAN}{pill}{self.RESET} {self.WHITE}{self.BOLD}{t_clean}{self.RESET}", flush=True)
         details = [detail] if isinstance(detail, str) else detail
         for line in details:
-            print(f"{self.SILVER}{clamp_line('  ' + line, MAX_COLS)}{self.RESET}", flush=True)
-        print(f"{self.CYAN}  {'─' * (MAX_COLS - 2)}{self.RESET}", flush=True)
+            print(f"{self.SILVER}{clamp_line('  ' + line, self.max_cols)}{self.RESET}", flush=True)
+        print(f"{self.CYAN}  {'─' * (self.max_cols - 2)}{self.RESET}", flush=True)
 
     def _pill_line(self, pill_style: str, label: str, msg: str, msg_color: str) -> None:
         pill = f" {label} " if self.enabled else f"[{label}]"
-        avail = MAX_COLS - (2 + len(pill) + 1)
+        avail = self.max_cols - (2 + len(pill) + 1)
         safe_msg = clamp_line(msg, avail)
         print(f"  {pill_style}{pill}{self.RESET} {msg_color}{safe_msg}{self.RESET}", flush=True)
 
@@ -221,12 +227,11 @@ class _SlateStdoutProxy:
         return len(data)
 
     def _emit(self, raw_line: str) -> None:
-        # Take final segment after carriage returns used by heartbeat padding
         seg = raw_line.split("\r")[-1]
         cleaned = _ANSI_RE.sub("", seg).strip()
         if not cleaned:
             return
-        for wrapped in textwrap.wrap(cleaned, width=MAX_COLS - 4):
+        for wrapped in textwrap.wrap(cleaned, width=self._ui.max_cols - 4):
             self._target.write(f"    {self._ui.SLATE}{wrapped}{self._ui.RESET}\n")
 
     def flush(self) -> None:
@@ -437,7 +442,7 @@ def run_demo(*, pace: float = 0.0, use_color: bool = True, live_llm: bool = Fals
             ui.fail("FAIL", f"8-thread race condition detected ({baseline_lines[0]})")
             for line in baseline_lines[1:5]:
                 clean_line = scrub_display_text(line, tmp_parent)
-                for wline in textwrap.wrap(clean_line, width=70 - 4):
+                for wline in textwrap.wrap(clean_line, width=ui.max_cols - 4):
                     print(f"    {ui.SILVER}{wline}{ui.RESET}", flush=True)
             _pause(pace)
 
@@ -502,7 +507,7 @@ def run_demo(*, pace: float = 0.0, use_color: bool = True, live_llm: bool = Fals
                     if tc.function.name == "compile_and_test":
                         for line in out.splitlines()[:4]:
                             if line.strip():
-                                for wline in textwrap.wrap(line, width=70 - 4):
+                                for wline in textwrap.wrap(line, width=ui.max_cols - 4):
                                     print(f"    {ui.SILVER}{wline}{ui.RESET}", flush=True)
                         if "EXIT_CODE: 0" in out:
                             with harmonized_orchestrator_stdout(ui):
@@ -524,7 +529,7 @@ def run_demo(*, pace: float = 0.0, use_color: bool = True, live_llm: bool = Fals
                             if approved:
                                 final_diff = mcp.call_tool("git_diff", {})
                                 ui.ok("VERIFIED", "EXIT_CODE: 0 | Critic Approved")
-                                for vline in textwrap.wrap(critic_verdict, width=70 - 4):
+                                for vline in textwrap.wrap(critic_verdict, width=ui.max_cols - 4):
                                     print(f"    {ui.SILVER}{vline}{ui.RESET}", flush=True)
                                 diff_preview = [
                                     l for l in final_diff.splitlines()
@@ -532,7 +537,7 @@ def run_demo(*, pace: float = 0.0, use_color: bool = True, live_llm: bool = Fals
                                 ]
                                 for dline in diff_preview[:8]:
                                     color = ui.EMERALD if dline.startswith("+") else (ui.CORAL if dline.startswith("-") else ui.CYAN)
-                                    print(f"    {color}{clamp_line(dline, 70 - 4)}{ui.RESET}", flush=True)
+                                    print(f"    {color}{clamp_line(dline, ui.max_cols - 4)}{ui.RESET}", flush=True)
                                 break
                     messages.append({"role": "tool", "tool_call_id": tc.id, "content": out})
                 if approved:
@@ -623,14 +628,14 @@ def run_demo(*, pace: float = 0.0, use_color: bool = True, live_llm: bool = Fals
             with open(audit_path, "r", encoding="utf-8") as f:
                 raw_lines = [line.strip() for line in f if line.strip()]
             audit_disp = format_display_path(audit_path, tmp_parent)
-            print(f"  {ui.SILVER}{clamp_line(f'Audit chain ({len(raw_lines)} entries): {audit_disp}', MAX_COLS - 2)}{ui.RESET}", flush=True)
+            print(f"  {ui.SILVER}{clamp_line(f'Audit chain ({len(raw_lines)} entries): {audit_disp}', ui.max_cols - 2)}{ui.RESET}", flush=True)
             for raw in raw_lines:
                 row = json.loads(raw)
                 entry_line = (
                     f"seq={row['seq']:02d} {row['event_type']:<16} "
                     f"{row['prev_hash'][:10]}.. -> {row['entry_hash'][:10]}.."
                 )
-                print(f"    {ui.SILVER}{clamp_line(entry_line, 70 - 4)}{ui.RESET}", flush=True)
+                print(f"    {ui.SILVER}{clamp_line(entry_line, ui.max_cols - 4)}{ui.RESET}", flush=True)
 
             verify_ok = subprocess.run(
                 [sys.executable, AUDIT_SCRIPT, "--verify", audit_path],
@@ -670,7 +675,7 @@ def run_demo(*, pace: float = 0.0, use_color: bool = True, live_llm: bool = Fals
             ui.fail("TAMPER", f"1-byte edit caught immediately (exit={verify_tamper.returncode})")
             for line in err_lines[:2]:
                 clean_err = scrub_display_text(line, tmp_parent)
-                for wline in textwrap.wrap(clean_err, width=70 - 4):
+                for wline in textwrap.wrap(clean_err, width=ui.max_cols - 4):
                     print(f"    {ui.CORAL}{wline}{ui.RESET}", flush=True)
 
         finally:
