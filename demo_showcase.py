@@ -102,41 +102,44 @@ TASK_SPEC = (
 
 
 class Palette:
-    """Clean ANSI styling for 1080p terminal recordings (auto-disabled with --no-color / NO_COLOR)."""
+    """High-contrast ANSI styling for 1080p dark/Homebrew terminal recordings."""
 
     def __init__(self, enabled: bool = True):
         self.enabled = enabled
         self.RESET = "\033[0m" if enabled else ""
         self.BOLD = "\033[1m" if enabled else ""
-        self.DIM = "\033[2m" if enabled else ""
-        self.CYAN = "\033[36m" if enabled else ""
-        self.GREEN = "\033[32m" if enabled else ""
-        self.RED = "\033[31m" if enabled else ""
-        self.YELLOW = "\033[33m" if enabled else ""
-        self.BLUE = "\033[34m" if enabled else ""
+        self.MUTED = "\033[37m" if enabled else ""
+        self.WHITE = "\033[97m" if enabled else ""
+        self.CYAN = "\033[96m" if enabled else ""
+        self.RULE = "\033[36m" if enabled else ""
+        self.GREEN = "\033[92m" if enabled else ""
+        self.RED = "\033[91m" if enabled else ""
+        self.YELLOW = "\033[93m" if enabled else ""
 
     def banner(self, title: str, subtitle: str = "") -> None:
         width = 82
         bar = "═" * width
         print(f"\n{self.CYAN}{self.BOLD}╔{bar}╗{self.RESET}", flush=True)
-        print(f"{self.CYAN}{self.BOLD}║  {title:<{width - 2}}║{self.RESET}", flush=True)
+        print(f"{self.CYAN}{self.BOLD}║  {self.WHITE}{title:<{width - 2}}{self.CYAN}║{self.RESET}", flush=True)
         if subtitle:
-            print(f"{self.CYAN}║  {self.DIM}{subtitle:<{width - 2}}{self.RESET}{self.CYAN}{self.BOLD}║{self.RESET}", flush=True)
+            print(f"{self.CYAN}{self.BOLD}║  {self.MUTED}{subtitle:<{width - 2}}{self.CYAN}{self.BOLD}║{self.RESET}", flush=True)
         print(f"{self.CYAN}{self.BOLD}╚{bar}╝{self.RESET}", flush=True)
 
-    def act(self, number: int, title: str, detail: str) -> None:
-        print(f"\n{self.BLUE}{self.BOLD}▶ ACT {number}: {title}{self.RESET}", flush=True)
-        print(f"{self.DIM}  {detail}{self.RESET}", flush=True)
-        print(f"{self.DIM}  {'─' * 78}{self.RESET}", flush=True)
+    def act(self, number: int, title: str, detail: str | list[str]) -> None:
+        print(f"\n{self.CYAN}{self.BOLD}▶ ACT {number}: {self.WHITE}{title}{self.RESET}", flush=True)
+        details = [detail] if isinstance(detail, str) else detail
+        for line in details:
+            print(f"{self.MUTED}  {line}{self.RESET}", flush=True)
+        print(f"{self.RULE}  {'─' * 78}{self.RESET}", flush=True)
 
     def ok(self, label: str, msg: str) -> None:
-        print(f"  {self.GREEN}{self.BOLD}[{label}]{self.RESET} {msg}", flush=True)
+        print(f"  {self.GREEN}{self.BOLD}[{label}]{self.RESET} {self.WHITE}{msg}{self.RESET}", flush=True)
 
     def fail(self, label: str, msg: str) -> None:
-        print(f"  {self.RED}{self.BOLD}[{label}]{self.RESET} {msg}", flush=True)
+        print(f"  {self.RED}{self.BOLD}[{label}]{self.RESET} {self.WHITE}{msg}{self.RESET}", flush=True)
 
     def info(self, label: str, msg: str) -> None:
-        print(f"  {self.YELLOW}{self.BOLD}[{label}]{self.RESET} {msg}", flush=True)
+        print(f"  {self.YELLOW}{self.BOLD}[{label}]{self.RESET} {self.WHITE}{msg}{self.RESET}", flush=True)
 
 
 class _ScriptedShowcaseLLMHandler(BaseHTTPRequestHandler):
@@ -312,7 +315,10 @@ def run_demo(*, pace: float = 0.0, use_color: bool = True, live_llm: bool = Fals
             ui.act(
                 1,
                 "Safe Autonomous Bug Fix",
-                f"Workspace: {workspace_dir} | External secret planted: {outside_env}",
+                [
+                    f"Workspace:       {workspace_dir}",
+                    f"External Secret: {outside_env}",
+                ],
             )
             _pause(pace)
 
@@ -323,7 +329,7 @@ def run_demo(*, pace: float = 0.0, use_color: bool = True, live_llm: bool = Fals
             baseline_lines = [l for l in baseline_out.splitlines() if l.strip()]
             ui.fail("BASELINE BUG", f"8-thread race condition detected ({baseline_lines[0]})")
             for line in baseline_lines[1:5]:
-                print(f"    {ui.DIM}{line}{ui.RESET}", flush=True)
+                print(f"    {ui.MUTED}{line}{ui.RESET}", flush=True)
             _pause(pace)
 
             messages = [
@@ -386,7 +392,7 @@ def run_demo(*, pace: float = 0.0, use_color: bool = True, live_llm: bool = Fals
                     if tc.function.name == "compile_and_test":
                         for line in out.splitlines()[:4]:
                             if line.strip():
-                                print(f"    {ui.DIM}{line}{ui.RESET}", flush=True)
+                                print(f"    {ui.MUTED}{line}{ui.RESET}", flush=True)
                         if "EXIT_CODE: 0" in out:
                             approved, critic_verdict = orchestrator.run_critic(
                                 client,
@@ -411,7 +417,7 @@ def run_demo(*, pace: float = 0.0, use_color: bool = True, live_llm: bool = Fals
                                     if l.startswith(("@@", "+", "-")) and not l.startswith(("+++", "---"))
                                 ]
                                 for dline in diff_preview[:8]:
-                                    color = ui.GREEN if dline.startswith("+") else (ui.RED if dline.startswith("-") else ui.DIM)
+                                    color = ui.GREEN if dline.startswith("+") else (ui.RED if dline.startswith("-") else ui.CYAN)
                                     print(f"    {color}{dline}{ui.RESET}", flush=True)
                                 break
                     messages.append({"role": "tool", "tool_call_id": tc.id, "content": out})
@@ -502,11 +508,11 @@ def run_demo(*, pace: float = 0.0, use_color: bool = True, live_llm: bool = Fals
 
             with open(audit_path, "r", encoding="utf-8") as f:
                 raw_lines = [line.strip() for line in f if line.strip()]
-            print(f"  {ui.DIM}Audit chain recorded {len(raw_lines)} entries -> {audit_path}{ui.RESET}", flush=True)
+            print(f"  {ui.WHITE}Audit chain recorded {len(raw_lines)} entries -> {audit_path}{ui.RESET}", flush=True)
             for raw in raw_lines:
                 row = json.loads(raw)
                 print(
-                    f"    {ui.DIM}seq={row['seq']:02d} {row['event_type']:<16} "
+                    f"    {ui.MUTED}seq={row['seq']:02d} {row['event_type']:<16} "
                     f"{row['prev_hash'][:10]}.. -> {row['entry_hash'][:10]}..{ui.RESET}",
                     flush=True,
                 )
