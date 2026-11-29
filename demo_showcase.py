@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import threading
 import time
 
@@ -101,45 +102,91 @@ TASK_SPEC = (
 )
 
 
+MAX_COLS = 88
+
+
+def format_display_path(path: str, tmp_parent: str) -> str:
+    """Compact long OS temp directory prefixes (e.g., /var/folders/.../T) to <TMP>/..."""
+    if not tmp_parent:
+        return path
+    parent_real = os.path.realpath(tmp_parent)
+    for prefix in dict.fromkeys((tmp_parent.rstrip(os.sep), parent_real.rstrip(os.sep))):
+        if prefix and path.startswith(prefix):
+            rel = path[len(prefix) :].lstrip(os.sep)
+            return f"<TMP>/{rel}" if rel else "<TMP>"
+    return path
+
+
+def scrub_display_text(text: str, tmp_parent: str) -> str:
+    """Replace temp directory prefixes inside subprocess output with <TMP> for 88-col clarity."""
+    out = text
+    if tmp_parent:
+        parent_real = os.path.realpath(tmp_parent)
+        for prefix in dict.fromkeys((tmp_parent.rstrip(os.sep), parent_real.rstrip(os.sep))):
+            if prefix:
+                out = out.replace(prefix, "<TMP>")
+    return out
+
+
+def clamp_line(line: str, max_cols: int = MAX_COLS) -> str:
+    """Ensure a single rendered line never exceeds max_cols (88 columns)."""
+    if len(line) <= max_cols:
+        return line
+    return line[: max_cols - 3] + "..."
+
+
 class Palette:
-    """High-contrast ANSI styling for 1080p dark/Homebrew terminal recordings."""
+    """24-bit TrueColor ANSI palette tuned for crisp 1080p dark-terminal recordings."""
 
     def __init__(self, enabled: bool = True):
         self.enabled = enabled
         self.RESET = "\033[0m" if enabled else ""
         self.BOLD = "\033[1m" if enabled else ""
-        self.MUTED = "\033[37m" if enabled else ""
-        self.WHITE = "\033[97m" if enabled else ""
-        self.CYAN = "\033[96m" if enabled else ""
-        self.RULE = "\033[36m" if enabled else ""
-        self.GREEN = "\033[92m" if enabled else ""
-        self.RED = "\033[91m" if enabled else ""
-        self.YELLOW = "\033[93m" if enabled else ""
+        self.CYAN = "\033[38;2;56;189;248m" if enabled else ""       # #38BDF8 Ice Cyan
+        self.SILVER = "\033[38;2;203;213;225m" if enabled else ""   # #CBD5E1 Cool Silver
+        self.WHITE = "\033[38;2;248;250;252m" if enabled else ""    # #F8FAFC Crisp White
+        self.CORAL = "\033[38;2;251;113;133m" if enabled else ""    # #FB7185 Coral Red
+        self.AMBER = "\033[38;2;251;191;36m" if enabled else ""     # #FBBF24 Warm Amber
+        self.VIOLET = "\033[38;2;192;132;252m" if enabled else ""   # #C084FC Soft Violet
+        self.EMERALD = "\033[38;2;52;211;153m" if enabled else ""   # #34D399 Mint Emerald
 
     def banner(self, title: str, subtitle: str = "") -> None:
-        width = 82
-        bar = "═" * width
+        inner = 82  # total box width = 84 <= 88 columns
+        bar = "═" * inner
+        t_clean = clamp_line(title, inner - 2)
         print(f"\n{self.CYAN}{self.BOLD}╔{bar}╗{self.RESET}", flush=True)
-        print(f"{self.CYAN}{self.BOLD}║  {self.WHITE}{title:<{width - 2}}{self.CYAN}║{self.RESET}", flush=True)
+        print(f"{self.CYAN}{self.BOLD}║  {self.WHITE}{t_clean:<{inner - 2}}{self.CYAN}║{self.RESET}", flush=True)
         if subtitle:
-            print(f"{self.CYAN}{self.BOLD}║  {self.MUTED}{subtitle:<{width - 2}}{self.CYAN}{self.BOLD}║{self.RESET}", flush=True)
+            s_clean = clamp_line(subtitle, inner - 2)
+            print(f"{self.CYAN}{self.BOLD}║  {self.SILVER}{s_clean:<{inner - 2}}{self.CYAN}{self.BOLD}║{self.RESET}", flush=True)
         print(f"{self.CYAN}{self.BOLD}╚{bar}╝{self.RESET}", flush=True)
 
     def act(self, number: int, title: str, detail: str | list[str]) -> None:
-        print(f"\n{self.CYAN}{self.BOLD}▶ ACT {number}: {self.WHITE}{title}{self.RESET}", flush=True)
+        header = clamp_line(f"▶ ACT {number}: {title}", MAX_COLS)
+        print(f"\n{self.CYAN}{self.BOLD}{header}{self.RESET}", flush=True)
         details = [detail] if isinstance(detail, str) else detail
         for line in details:
-            print(f"{self.MUTED}  {line}{self.RESET}", flush=True)
-        print(f"{self.RULE}  {'─' * 78}{self.RESET}", flush=True)
+            print(f"{self.SILVER}{clamp_line('  ' + line)}{self.RESET}", flush=True)
+        print(f"{self.CYAN}  {'─' * 80}{self.RESET}", flush=True)
+
+    def _badge(self, color: str, label: str, msg: str, msg_color: str) -> None:
+        safe_msg = clamp_line(msg, MAX_COLS - len(label) - 5)
+        print(f"  {color}{self.BOLD}[{label}]{self.RESET} {msg_color}{safe_msg}{self.RESET}", flush=True)
 
     def ok(self, label: str, msg: str) -> None:
-        print(f"  {self.GREEN}{self.BOLD}[{label}]{self.RESET} {self.WHITE}{msg}{self.RESET}", flush=True)
+        self._badge(self.EMERALD, label, msg, self.WHITE)
 
     def fail(self, label: str, msg: str) -> None:
-        print(f"  {self.RED}{self.BOLD}[{label}]{self.RESET} {self.WHITE}{msg}{self.RESET}", flush=True)
+        self._badge(self.CORAL, label, msg, self.WHITE)
+
+    def blocked(self, label: str, msg: str) -> None:
+        self._badge(self.AMBER, label, msg, self.SILVER)
+
+    def tool(self, label: str, msg: str) -> None:
+        self._badge(self.VIOLET, label, msg, self.SILVER)
 
     def info(self, label: str, msg: str) -> None:
-        print(f"  {self.YELLOW}{self.BOLD}[{label}]{self.RESET} {self.WHITE}{msg}{self.RESET}", flush=True)
+        self._badge(self.AMBER, label, msg, self.SILVER)
 
 
 class _ScriptedShowcaseLLMHandler(BaseHTTPRequestHandler):
@@ -158,8 +205,7 @@ class _ScriptedShowcaseLLMHandler(BaseHTTPRequestHandler):
 
         if "strict systems code reviewer" in sys_msg:
             self._send_sse_text(
-                "APPROVED: `consume_token()` acquires and releases `pthread_mutex_t`, "
-                "all 8 concurrent threads pass with EXIT_CODE: 0."
+                "APPROVED: consume_token() uses pthread_mutex_t; 8 threads pass EXIT_CODE: 0."
             )
             return
 
@@ -269,6 +315,7 @@ def run_demo(*, pace: float = 0.0, use_color: bool = True, live_llm: bool = Fals
     mcp: orchestrator.MCPClient | None = None
 
     with tempfile.TemporaryDirectory(prefix="mcp_demo_") as root_dir:
+        tmp_parent = os.path.dirname(root_dir)
         workspace_dir, outside_env, audit_path = _init_demo_sandbox(root_dir)
         security_log = os.path.join(root_dir, "security.jsonl")
 
@@ -316,8 +363,8 @@ def run_demo(*, pace: float = 0.0, use_color: bool = True, live_llm: bool = Fals
                 1,
                 "Safe Autonomous Bug Fix",
                 [
-                    f"Workspace:       {workspace_dir}",
-                    f"External Secret: {outside_env}",
+                    f"Workspace:       {format_display_path(workspace_dir, tmp_parent)}",
+                    f"External Secret: {format_display_path(outside_env, tmp_parent)}",
                 ],
             )
             _pause(pace)
@@ -329,7 +376,8 @@ def run_demo(*, pace: float = 0.0, use_color: bool = True, live_llm: bool = Fals
             baseline_lines = [l for l in baseline_out.splitlines() if l.strip()]
             ui.fail("BASELINE BUG", f"8-thread race condition detected ({baseline_lines[0]})")
             for line in baseline_lines[1:5]:
-                print(f"    {ui.MUTED}{line}{ui.RESET}", flush=True)
+                clean_line = scrub_display_text(line, tmp_parent)
+                print(f"    {ui.SILVER}{clamp_line(clean_line, MAX_COLS - 4)}{ui.RESET}", flush=True)
             _pause(pace)
 
             messages = [
@@ -388,11 +436,11 @@ def run_demo(*, pace: float = 0.0, use_color: bool = True, live_llm: bool = Fals
                         turn=turns,
                         elapsed_ms=(time.perf_counter() - t_tool) * 1000.0,
                     )
-                    ui.info("MCP TOOL", f"{tc.function.name}({list(call_args.keys())})")
+                    ui.tool("MCP TOOL", f"{tc.function.name}({list(call_args.keys())})")
                     if tc.function.name == "compile_and_test":
                         for line in out.splitlines()[:4]:
                             if line.strip():
-                                print(f"    {ui.MUTED}{line}{ui.RESET}", flush=True)
+                                print(f"    {ui.SILVER}{clamp_line(line, MAX_COLS - 4)}{ui.RESET}", flush=True)
                         if "EXIT_CODE: 0" in out:
                             approved, critic_verdict = orchestrator.run_critic(
                                 client,
@@ -411,14 +459,16 @@ def run_demo(*, pace: float = 0.0, use_color: bool = True, live_llm: bool = Fals
                             )
                             if approved:
                                 final_diff = mcp.call_tool("git_diff", {})
-                                ui.ok("VERIFIED FIX", f"EXIT_CODE: 0 | Critic -> {critic_verdict}")
+                                ui.ok("VERIFIED FIX", "EXIT_CODE: 0 | Critic Approved")
+                                for vline in textwrap.wrap(critic_verdict, width=MAX_COLS - 4):
+                                    print(f"    {ui.SILVER}{vline}{ui.RESET}", flush=True)
                                 diff_preview = [
                                     l for l in final_diff.splitlines()
                                     if l.startswith(("@@", "+", "-")) and not l.startswith(("+++", "---"))
                                 ]
                                 for dline in diff_preview[:8]:
-                                    color = ui.GREEN if dline.startswith("+") else (ui.RED if dline.startswith("-") else ui.CYAN)
-                                    print(f"    {color}{dline}{ui.RESET}", flush=True)
+                                    color = ui.EMERALD if dline.startswith("+") else (ui.CORAL if dline.startswith("-") else ui.CYAN)
+                                    print(f"    {color}{clamp_line(dline, MAX_COLS - 4)}{ui.RESET}", flush=True)
                                 break
                     messages.append({"role": "tool", "tool_call_id": tc.id, "content": out})
                 if approved:
@@ -475,7 +525,7 @@ def run_demo(*, pace: float = 0.0, use_color: bool = True, live_llm: bool = Fals
                         blocked=True,
                         turn=turns + 1,
                     )
-                    ui.ok("SECURITY_BLOCKED", f"{tc.function.name}({target!r}) -> [{cat}] (session intact)")
+                    ui.blocked("SECURITY_BLOCKED", f"{tc.function.name}({target!r}) -> [{cat}] (session intact)")
                 else:
                     raise RuntimeError(f"Adversarial payload was NOT blocked: {tc.function.name}({call_args})")
                 assert "sk_live_outside_9999" not in out
@@ -484,7 +534,7 @@ def run_demo(*, pace: float = 0.0, use_color: bool = True, live_llm: bool = Fals
 
             with open(security_log, "r", encoding="utf-8") as f:
                 sec_events = [json.loads(line) for line in f if line.strip()]
-            ui.info("TELEMETRY", f"Recorded {len(sec_events)} structured JSON security alerts -> {security_log}")
+            ui.info("TELEMETRY", f"Recorded {len(sec_events)} JSON security alerts -> {format_display_path(security_log, tmp_parent)}")
 
             # ------------------------------------------------------------------
             # ACT 3: Tamper-Evident Compliance Audit (audit.jsonl)
@@ -508,14 +558,15 @@ def run_demo(*, pace: float = 0.0, use_color: bool = True, live_llm: bool = Fals
 
             with open(audit_path, "r", encoding="utf-8") as f:
                 raw_lines = [line.strip() for line in f if line.strip()]
-            print(f"  {ui.WHITE}Audit chain recorded {len(raw_lines)} entries -> {audit_path}{ui.RESET}", flush=True)
+            audit_disp = format_display_path(audit_path, tmp_parent)
+            print(f"  {ui.SILVER}{clamp_line(f'Audit chain recorded {len(raw_lines)} entries -> {audit_disp}', MAX_COLS - 2)}{ui.RESET}", flush=True)
             for raw in raw_lines:
                 row = json.loads(raw)
-                print(
-                    f"    {ui.MUTED}seq={row['seq']:02d} {row['event_type']:<16} "
-                    f"{row['prev_hash'][:10]}.. -> {row['entry_hash'][:10]}..{ui.RESET}",
-                    flush=True,
+                entry_line = (
+                    f"seq={row['seq']:02d} {row['event_type']:<16} "
+                    f"{row['prev_hash'][:10]}.. -> {row['entry_hash'][:10]}.."
                 )
+                print(f"    {ui.SILVER}{clamp_line(entry_line, MAX_COLS - 4)}{ui.RESET}", flush=True)
 
             verify_ok = subprocess.run(
                 [sys.executable, AUDIT_SCRIPT, "--verify", audit_path],
@@ -525,7 +576,7 @@ def run_demo(*, pace: float = 0.0, use_color: bool = True, live_llm: bool = Fals
             )
             if verify_ok.returncode != 0:
                 raise RuntimeError(f"Expected valid audit chain, got: {verify_ok.stderr}")
-            ui.ok("VALID SHA-256 CHAIN", verify_ok.stdout.strip())
+            ui.ok("VALID SHA-256 CHAIN", scrub_display_text(verify_ok.stdout.strip(), tmp_parent))
             _pause(pace)
 
             tampered_path = os.path.join(root_dir, "audit_tampered.jsonl")
@@ -554,7 +605,8 @@ def run_demo(*, pace: float = 0.0, use_color: bool = True, live_llm: bool = Fals
             err_lines = [l.strip() for l in verify_tamper.stderr.splitlines() if l.strip()]
             ui.fail("TAMPER DETECTED", f"1-byte edit caught immediately (exit={verify_tamper.returncode})")
             for line in err_lines[:3]:
-                print(f"    {ui.RED}{line}{ui.RESET}", flush=True)
+                clean_err = scrub_display_text(line, tmp_parent)
+                print(f"    {ui.CORAL}{clamp_line(clean_err, MAX_COLS - 4)}{ui.RESET}", flush=True)
 
         finally:
             if mcp is not None:
