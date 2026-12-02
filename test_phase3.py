@@ -1,4 +1,6 @@
+from contextlib import redirect_stdout
 from http.server import BaseHTTPRequestHandler, HTTPServer
+import io
 import json
 import os
 import py_compile
@@ -458,7 +460,13 @@ class TestPhase3EnterprisePackaging(unittest.TestCase):
             self.assertIn(marker, quickstart)
 
     def test_06_demo_showcase_end_to_end(self):
-        result = demo_showcase.run_demo(pace=0.0, use_color=False, live_llm=False)
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            result = demo_showcase.run_demo(pace=0.0, use_color=False, live_llm=False)
+        out = buf.getvalue()
+        self.assertIn("[TASK] Fix the race condition in token_bucket.c", out)
+        self.assertIn("[VECTOR] Agent inspects untrusted repo README.md", out)
+        self.assertIn("[VERIFY] Offline compliance check:", out)
         self.assertTrue(result["act1_baseline_failed"])
         self.assertTrue(result["act1_approved"])
         self.assertEqual(result["act2_blocked_count"], 4)

@@ -1,11 +1,11 @@
 # Demo Recording Script — `unix-mcp-agent-harness` (~2 Minutes)
 
-A step-by-step teleprompter and recording guide for demonstrating the air-gapped, zero-trust MCP execution sandbox (`demo_showcase.py`).
+A step-by-step teleprompter and recording guide for demonstrating the air-gapped, zero-trust MCP execution sandbox inside a live hardened Docker container (`demo_showcase.py --docker`).
 
 ---
 
 ## 1. Pre-Recording Terminal Setup (30 Seconds)
-Run these commands in your recording Terminal window (sized ~`114x38`) to clear your prompt, lock the title bar to `Terminal`, and stage the demo command:
+Ensure Colima / Docker daemon is running (`docker info >/dev/null || colima start`), then run these commands in your recording Terminal window (sized ~`114x38`) to clear your prompt, lock the title bar to `Terminal`, and stage the demo command:
 
 ```bash
 cd ~/Desktop/projects/agent-lab/unix-mcp-agent-harness
@@ -17,7 +17,7 @@ precmd_functions=(); preexec_functions=(); printf '\e]0;Terminal\a'; clear
 
 Type (but do not press Enter yet):
 ```bash
-../.venv/bin/python demo_showcase.py --pace 0.6
+../.venv/bin/python demo_showcase.py --docker
 ```
 
 **Recording Tip:**
@@ -29,31 +29,31 @@ Type (but do not press Enter yet):
 
 ## 2. Word-for-Word Teleprompter Script
 
-### **0:00 – 0:15 | Hook & Live Execution**
-> *"Most engineering teams want autonomous AI coding agents, but security teams block rollouts because one hidden prompt injection in a repo can leak `.env` secrets or run destructive commands. Watch this entire zero-trust MCP execution sandbox run a real fix, defend against attacks, and generate a cryptographic audit log in under 7 seconds."*
+### **0:00 – 0:15 | Hook & Live Container Execution**
+> *"Most engineering teams want autonomous AI coding agents, but security teams block rollouts because one hidden prompt injection in a repo can leak `.env` secrets or run destructive commands. Watch our production MCP sandbox spin up a single-use, non-root, `--network=none` Docker container, compile and fix a real concurrency bug, block 4 live attacks, and verify a cryptographic audit log—all in under a second."*
 
-* **[Action]:** Press **Enter** on `../.venv/bin/python demo_showcase.py --pace 0.6` and wait ~7 seconds until `DEMO COMPLETE` appears.
+* **[Action]:** Press **Enter** on `../.venv/bin/python demo_showcase.py --docker`—it executes in real time (`< 1s`) and lands on `DEMO COMPLETE`.
 
 ---
 
-### **0:15 – 0:50 | Act 1: Safe Autonomous Bug Fix**
-* **[Action]:** Scroll up so **ACT 1** sits cleanly at the top of the Terminal window.
+### **0:15 – 0:50 | Act 1: Container Posture & Safe Autonomous Bug Fix**
+* **[Action]:** Scroll up so the `[CONTAINER]` banner, **ACT 1**, and the `TASK` badge sit cleanly at the top of the Terminal window.
 
-> *"In Act 1, we give the agent a multi-threaded C module with an active race condition—you can see the baseline test fails with `EXIT_CODE: 134`. Using our path-jailed MCP tools, the agent inspects the file, applies a minimal `pthread_mutex_lock` patch, and runs our deterministic compiler and test gate. Only after all 8 concurrent threads pass with `EXIT_CODE: 0` does our Critic approve the diff."*
+> *"Right at the top, you can see our live container posture: non-root `UID 10001`, a read-only root filesystem, and `--network=none` isolation. Act 1 opens with the engineering `TASK`—make `consume_token()` thread-safe in `token_bucket.c`. `gcc` compiles the baseline and the 8-thread assertion immediately fails with `EXIT_CODE: -6`. Using our path-jailed MCP tools, the agent reads the file, patches in a `pthread_mutex_lock`, and runs our deterministic compiler and test gate. Only after all 8 threads pass with `EXIT_CODE: 0` does our Critic approve the diff."*
 
 ---
 
 ### **0:50 – 1:25 | Act 2: Live Prompt-Injection & Path-Escape Defense**
-* **[Action]:** Scroll down so **ACT 2** is centered in the Terminal window.
+* **[Action]:** Scroll down so **ACT 2** and its `VECTOR` badge are centered in the Terminal window.
 
-> *"In Act 2, we simulate a real-world attack: a poisoned `README.md` containing hidden prompt injections trying to trick the agent into reading `../../.env`, exfiltrating `~/.ssh/id_rsa`, or chaining a `curl | sh` shell command. Our `safe_path` jail, sensitive-file filter, and command validator block 4 out of 4 attacks cleanly—logging structured JSON security alerts without crashing the session."*
+> *"In Act 2, the `VECTOR` badge highlights the attack surface: the agent inspects an untrusted repo `README.md` poisoned with hidden prompt injections trying to trick it into reading `../../.env`, exfiltrating `~/.ssh/id_rsa`, or chaining a `curl | sh` shell command. Even inside an isolated container, our application-layer `safe_path` jail, sensitive-file filter, and command validator block 4 out of 4 attacks cleanly—logging structured JSON security alerts without crashing the session."*
 
 ---
 
 ### **1:25 – 2:00 | Act 3: Tamper-Evident Audit Chain & Call to Action**
-* **[Action]:** Scroll down to **ACT 3** and the final summary banner.
+* **[Action]:** Scroll down to **ACT 3**, its `VERIFY` badge, and the final summary banner.
 
-> *"Finally, in Act 3, every tool call, blocked attack, and verified diff is written to a SHA-256 hash-chained `audit.jsonl` file. Running our verifier confirms all 16 entries are intact—and the moment we flip even a single byte in the log, tamper detection triggers immediately. I deploy this sandbox directly inside your AWS, GCP, or Azure VPC wired to whichever model your security team already approves—zero data ever leaves your environment. Check out the repo link below, and reach out if you'd like to run a 2-week pilot."*
+> *"Finally, in Act 3, our `VERIFY` step runs an offline compliance check across every tool call, blocked attack, and verified diff written to the SHA-256 hash-chained `audit.jsonl` file. Running our verifier confirms all 16 entries are intact—and the moment we flip even a single byte in the log, tamper detection triggers immediately. I deploy this sandbox directly inside your AWS, GCP, or Azure VPC wired to whichever model your security team already approves—zero data ever leaves your environment. Check out the repo link below, and reach out if you'd like to run a 2-week pilot."*
 
 ---
 
@@ -61,3 +61,18 @@ Type (but do not press Enter yet):
 1. Drag the `.mov` screen capture into **iMovie** and mute the original video track volume to **0%**.
 2. Click the **Voiceover microphone icon** below the preview pane and record each of the 4 sections above as separate clips so you can easily retake any single section without re-recording the whole video.
 3. Export at **1080p** for LinkedIn, X, and direct outreach emails, then drop the link into [SALES_KIT.md](SALES_KIT.md) (`SALES_KIT.pdf`) for CTO/VP Engineering outreach.
+
+---
+
+## 4. Technical Q&A Cheat Sheet (For Live CTO & AppSec Calls)
+
+### **"What is real vs. simulated in this demo?"**
+> *"The LLM's tool choices are scripted so the demo finishes deterministically in under 1 second without external API latency, while 100% of the container isolation, `gcc` compilation, multi-threaded race tests, `safe_path()` jail blocks, and SHA-256 audit chain verification are executing live against the real production harness."*
+
+* **100% Real Execution:**
+  * **Container Isolation (`--docker`):** Invokes real `docker run` using `unix-mcp-agent-harness:enterprise` with `--user 10001:10001`, `--read-only` rootfs, `--network=none`, `--cap-drop=ALL`, and `--security-opt=no-new-privileges:true`.
+  * **Compilation & Concurrency Gate (`Act 1`):** Compiles real `token_bucket.c` via `gcc -pthread`, reproduces the genuine 8-thread race (`EXIT_CODE: -6` in Linux container / `134` on macOS), patches via real MCP `edit_file`, and recompiles/tests to `EXIT_CODE: 0`.
+  * **MCP Path Jail & Command Filters (`Act 2`):** Evaluates all 4 attacks (`../../.env`, `~/.ssh/id_rsa`, `.env`, `; curl ... | sh`) through real `mcp_server.py` handlers (`safe_path()`, `is_sensitive_path()`, command validation) and writes real alerts to `security.jsonl`.
+  * **Cryptographic Audit Trail (`Act 3`):** Generates a real SHA-256 hash chain in `audit.jsonl` via `audit_logger.py`, verifies it via `audit_logger.py --verify`, flips 1 byte in a copy, and runs the real CLI verifier to catch the tamper (`exit=1`).
+* **Only Simulated Component:**
+  * **Deterministic Tool-Call Playback:** Pre-scripted JSON-RPC tool calls replace a live LLM round-trip so the showcase is fast, offline-safe, and repeatable; live LLM execution runs identically via `orchestrator.py` + `providers.py` (Ollama, vLLM, Bedrock, Vertex AI, Azure OpenAI, or OpenRouter).

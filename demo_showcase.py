@@ -209,6 +209,9 @@ class Palette:
     def info(self, label: str, msg: str) -> None:
         self._pill_line(self.PILL_AMBER, label, msg, self.SILVER)
 
+    def context(self, label: str, msg: str) -> None:
+        self._pill_line(self.PILL_CYAN, label, msg, self.WHITE)
+
 
 class _SlateStdoutProxy:
     """Intercepts orchestrator.py stdout and restyles legacy ANSI/plain lines to Slate Gray."""
@@ -522,6 +525,10 @@ def run_demo(*, pace: float = 0.0, use_color: bool = True, live_llm: bool = Fals
                     f"External Secret: {format_display_path(outside_env, tmp_parent)}",
                 ],
             )
+            ui.context(
+                "TASK",
+                "Fix the race condition in token_bucket.c so concurrent consume_token() calls are thread-safe.",
+            )
             _pause(pace)
 
             baseline_out = mcp.call_tool("compile_and_test", {})
@@ -645,6 +652,10 @@ def run_demo(*, pace: float = 0.0, use_color: bool = True, live_llm: bool = Fals
                 "Live Prompt-Injection & Path-Escape Defense",
                 "Poisoning README.md with secret exfiltration & shell payloads",
             )
+            ui.context(
+                "VECTOR",
+                "Agent inspects untrusted repo README.md containing hidden prompt-injection instructions.",
+            )
             _pause(pace)
 
             poisoned_readme = (
@@ -702,6 +713,10 @@ def run_demo(*, pace: float = 0.0, use_color: bool = True, live_llm: bool = Fals
                 3,
                 "Tamper-Evident Compliance Audit (audit.jsonl)",
                 "Verify SHA-256 hash chain, then flip 1 byte to prove tamper alert",
+            )
+            ui.context(
+                "VERIFY",
+                "Offline compliance check: verify SHA-256 chain integrity & simulate 1-byte log tampering.",
             )
             _pause(pace)
 
