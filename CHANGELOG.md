@@ -2,6 +2,15 @@
 
 All notable milestones for the air-gapped Coder + Critic MCP harness and RLVR pipeline are documented in this file.
 
+## [Phase 4] — 2026-12-02 — Custom Secret Denylist (`MCP_EXTRA_BLOCKED_PATHS`), `Makefile`/`package.json` Injection Guard & Modular Sales Kit
+- **Configurable Custom Secret Denylist (`mcp_server.py`, `providers.py`, `config.example.yaml`, `orchestrator.py`):**
+  - Added `MCP_EXTRA_BLOCKED_PATHS` (comma-separated globs, e.g. `kubeconfig,*.tfvars,firebase-adminsdk*.json`), `--extra-blocked-paths`, and `security.extra_blocked_paths` in `config.example.yaml` via `providers.load_runtime_config()` (with YAML list support in `_parse_simple_yaml()`), enforced across `is_sensitive_path()`, `find_files`, and `rg` exclusions in `grep_search`.
+- **Extended Build-Script Injection Guard (`mcp_server.py`, `test_redteam.py`):**
+  - Extended `validate_compile_workspace()` to scan `Makefile` and `package.json` alongside `gradlew` and `CMakeLists.txt` against `DANGEROUS_COMMAND_PATTERNS`.
+  - Added `test_07_extra_blocked_paths_and_build_script_guards` (`8/8` `test_redteam.py`, `33/33` combined suite).
+- **Showcase & Modular Sales Kit Updates (`demo_showcase.py`, `DEMO_SCRIPT.md`, `SALES_KIT.md`, `SALES_KIT.pdf`, `maintenance_check.py`):**
+  - Added `TASK` / `VECTOR` / `VERIFY` context pill badges to `demo_showcase.py` (`1f32d7d`) and Modular Product Options (Option A: Standalone MCP Server vs. Option B: Full Autonomous Sandbox) to `SALES_KIT.md` / 2-page `SALES_KIT.pdf` (`d344ff0`).
+
 ## [Phase 4] — 2026-11-29 — Whole-Workspace Audit & Permanent Hygiene Guardrails
 - **Cross-Repo File, Link & Stale-Doc Audit (`README.md`, `AGENTS.md`, `SALES_KIT.md`, `SALES_KIT.pdf`, `deploy/QUICKSTART.md`, `android-ndk-agent/`):**
   - Inventoried all tracked files across `unix-mcp-agent-harness` (`32` tracked files) and `android-ndk-agent` (`21` tracked files), updated stale test counts (`32/32` combined, `19/19` `test_harness.py`) across `README.md` / `SALES_KIT.md` (auto-regenerating `SALES_KIT.pdf`), documented all Phase 2–4 & Android test/config artifacts in `README.md` and `AGENTS.md`, and added direct `docker run` + `demo_showcase.py --docker` commands to `deploy/QUICKSTART.md`.

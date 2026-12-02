@@ -36,6 +36,8 @@ class MCPClient:
         audit_log: str | None = None,
         inherit_audit_env: bool = True,
         quiet_stderr: bool = False,
+        config_path: str | None = None,
+        extra_blocked_paths: tuple[str, ...] | list[str] | None = None,
     ):
         cmd = [sys.executable, script_path, "--sandbox", sandbox]
         if workspace:
@@ -44,6 +46,10 @@ class MCPClient:
             cmd.extend(["--security-log", security_log])
         if audit_log is not None:
             cmd.extend(["--audit-log", audit_log])
+        if config_path:
+            cmd.extend(["--config", config_path])
+        if extra_blocked_paths:
+            cmd.extend(["--extra-blocked-paths", ",".join(extra_blocked_paths)])
         child_env = os.environ.copy()
         if not inherit_audit_env and audit_log is None:
             child_env.pop("MCP_AUDIT_LOG", None)
@@ -572,6 +578,7 @@ def main():
     )
     args = parser.parse_args()
 
+    runtime_cfg = providers.load_runtime_config(config_path=args.config)
     provider_cfg = providers.resolve_provider_config(
         provider=args.provider,
         base_url=args.base_url,
@@ -634,6 +641,8 @@ def main():
         sandbox=args.sandbox,
         security_log=args.security_log,
         inherit_audit_env=False,
+        config_path=args.config,
+        extra_blocked_paths=runtime_cfg.get("security", {}).get("extra_blocked_paths"),
     )
     openai_tools = mcp.get_openai_tools()
 

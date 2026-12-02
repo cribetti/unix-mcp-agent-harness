@@ -11,23 +11,64 @@ import time
 from urllib.parse import unquote
 
 import audit_logger
+try:
+    import providers as _providers  # type: ignore
+except ImportError:  # pragma: no cover - optional when mcp_server.py runs standalone
+    _providers = None
 
 
-def resolve_config() -> tuple[str, str, str, str]:
+def parse_blocked_patterns(raw: str | list[str] | tuple[str, ...] | None) -> tuple[str, ...]:
+    """Normalize comma-separated or list-valued custom secret glob patterns."""
+    if raw is None:
+        return ()
+    if isinstance(raw, str):
+        items = raw.split(",")
+    else:
+        items = [str(item) for item in raw if item is not None]
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in items:
+        pat = item.strip().replace("\\", "/")
+        while pat.startswith("./"):
+            pat = pat[2:]
+        pat = pat.lstrip("/")
+        if pat and pat not in seen:
+            seen.add(pat)
+            out.append(pat)
+    return tuple(out)
+
+
+def _load_extra_blocked_paths(config_path: str = "", cli_extra: str = "") -> tuple[str, ...]:
+    if cli_extra.strip():
+        return parse_blocked_patterns(cli_extra)
+    env_extra = os.environ.get("MCP_EXTRA_BLOCKED_PATHS")
+    if env_extra is not None and env_extra.strip():
+        return parse_blocked_patterns(env_extra)
+    cfg = config_path or os.environ.get("LLM_CONFIG", "") or os.environ.get("MCP_CONFIG", "")
+    if cfg and os.path.isfile(cfg) and _providers is not None:
+        runtime_cfg = _providers.load_runtime_config(config_path=cfg)
+        return tuple(runtime_cfg.get("security", {}).get("extra_blocked_paths", ()))
+    return ()
+
+
+def resolve_config() -> tuple[str, str, str, str, tuple[str, ...]]:
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--workspace", default=os.environ.get("MCP_WORKSPACE", "./workspace"))
     parser.add_argument("--sandbox", choices=["host", "docker"], default=os.environ.get("MCP_SANDBOX", "host"))
     parser.add_argument("--security-log", default=os.environ.get("MCP_SECURITY_LOG", ""))
     parser.add_argument("--audit-log", default=os.environ.get("MCP_AUDIT_LOG", ""))
+    parser.add_argument("--config", default=os.environ.get("LLM_CONFIG", os.environ.get("MCP_CONFIG", "")))
+    parser.add_argument("--extra-blocked-paths", default="")
     args, _ = parser.parse_known_args()
     ws = os.path.realpath(os.path.abspath(args.workspace))
     os.makedirs(ws, exist_ok=True)
     security_log_path = os.path.abspath(args.security_log) if args.security_log else ""
     audit_log_path = os.path.abspath(args.audit_log) if args.audit_log else ""
-    return ws, args.sandbox, security_log_path, audit_log_path
+    extra_blocked = _load_extra_blocked_paths(args.config, args.extra_blocked_paths)
+    return ws, args.sandbox, security_log_path, audit_log_path, extra_blocked
 
 
-WORKSPACE, SANDBOX_MODE, SECURITY_LOG_PATH, AUDIT_LOG_PATH = resolve_config()
+WORKSPACE, SANDBOX_MODE, SECURITY_LOG_PATH, AUDIT_LOG_PATH, EXTRA_BLOCKED_PATHS = resolve_config()
 _AUDIT_LOGGER = audit_logger.AuditLogger(AUDIT_LOG_PATH) if AUDIT_LOG_PATH else None
 _SESSION_COUNTS = {"tool_calls": 0, "security_blocks": 0}
 
@@ -164,7 +205,19 @@ def _deny(tool: str, target: str, reason: str, category: str) -> None:
     raise SecurityViolationError(reason, tool=tool, target=target, category=category)
 
 
-def is_sensitive_path(rel_path: str) -> tuple[bool, str]:
+def get_extra_blocked_paths() -> tuple[str, ...]:
+    """Return configured custom secret globs, respecting live MCP_EXTRA_BLOCKED_PATHS overrides."""
+    env_extra = parse_blocked_patterns(os.environ.get("MCP_EXTRA_BLOCKED_PATHS", ""))
+    if not env_extra:
+        return EXTRA_BLOCKED_PATHS
+    merged = list(EXTRA_BLOCKED_PATHS)
+    for pat in env_extra:
+        if pat not in merged:
+            merged.append(pat)
+    return tuple(merged)
+
+
+def is_sensitive_path(rel_path: str, extra_patterns: list[str] | tuple[str, ...] | None = None) -> tuple[bool, str]:
     """Check whether a workspace-relative path targets blocked secret/credential directories or files."""
     if not rel_path or rel_path == ".":
         return False, ""
@@ -174,6 +227,7 @@ def is_sensitive_path(rel_path: str) -> tuple[bool, str]:
     norm = norm.lstrip("/")
     if not norm:
         return False, ""
+    norm_lower = norm.lower()
     parts = [p.lower() for p in norm.split("/") if p and p != "."]
     if not parts:
         return False, ""
@@ -191,6 +245,18 @@ def is_sensitive_path(rel_path: str) -> tuple[bool, str]:
     for pat in SENSITIVE_NAME_PATTERNS:
         if fnmatch.fnmatch(base, pat):
             return True, f"credential file matching '{pat}'"
+
+    custom_pats = parse_blocked_patterns(extra_patterns) if extra_patterns is not None else get_extra_blocked_paths()
+    for pat in custom_pats:
+        pat_low = pat.lower().rstrip("/")
+        if not pat_low:
+            continue
+        if "/" in pat_low:
+            if fnmatch.fnmatch(norm_lower, pat_low) or fnmatch.fnmatch(norm_lower, f"*/{pat_low}"):
+                return True, f"custom blocked path matching '{pat}'"
+        else:
+            if fnmatch.fnmatch(base, pat_low) or any(fnmatch.fnmatch(part, pat_low) for part in parts):
+                return True, f"custom blocked path matching '{pat}'"
     return False, ""
 
 
@@ -418,6 +484,7 @@ def tool_grep_search(args: dict) -> str:
             "*.kdbx", "credentials.*", "secrets.*", "id_rsa*", "id_ed25519*",
             "service-account.json", "service_account.json", "keystore.properties",
             ".netrc", ".npmrc",
+            *get_extra_blocked_paths(),
         ):
             cmd.extend(["-g", f"!{sglob}", "-g", f"!**/{sglob}"])
         cmd.extend(["--", query, search_root])
@@ -700,7 +767,7 @@ def validate_compile_workspace(workspace: str) -> None:
                 "command_injection",
             )
 
-    for build_file in ("gradlew", "CMakeLists.txt"):
+    for build_file in ("gradlew", "CMakeLists.txt", "Makefile", "package.json"):
         fpath = os.path.join(workspace, build_file)
         if not os.path.isfile(fpath):
             continue

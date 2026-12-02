@@ -48,10 +48,10 @@ All filesystem tools in `mcp_server.py` are strictly confined to `WORKSPACE`:
 - **Workspace Resolution (`resolve_workspace`):** Reads `--workspace <path>` (or `MCP_WORKSPACE` env var, defaulting to `./workspace`) and canonicalizes it via `os.path.realpath(os.path.abspath(...))`.
 - **Symlink-Safe Path Jail (`safe_path`):**
   - Resolves the full candidate path via `os.path.realpath(candidate)` (covering both parent directories, chained/dangling symlinks, and leaf symlinks, while supporting non-existent target files for `write_file`).
-  - Blocks null bytes (`\x00` / `%00`), URL/double-URL-encoded traversal, home-relative (`~`) paths, prefix-collision sibling paths, and sensitive files/directories (`is_sensitive_path()`: `.env*`, `.git`, `.ssh`, `.aws`, `.gnupg`, credentials, keystores, `.pem`/`.key`/`.p12`/`.jks`).
+  - Blocks null bytes (`\x00` / `%00`), URL/double-URL-encoded traversal, home-relative (`~`) paths, prefix-collision sibling paths, and sensitive files/directories (`is_sensitive_path()`: `.env*`, `.git`, `.ssh`, `.aws`, `.gnupg`, credentials, keystores, `.pem`/`.key`/`.p12`/`.jks`, plus client-configurable globs via `MCP_EXTRA_BLOCKED_PATHS` / `--extra-blocked-paths` / `security.extra_blocked_paths` in `providers.load_runtime_config()`).
   - Enforces `os.path.commonpath([WORKSPACE, target]) == WORKSPACE` across `read_file`, `write_file`, `edit_file`, `find_files`, and `grep_search`.
   - Any breach emits a structured JSON `security_violation` event (`stderr` + optional `--security-log` / `MCP_SECURITY_LOG`) and raises `SecurityViolationError` (`ValueError`).
-- **Build/Socket Guard (`validate_compile_workspace`):** `compile_and_test` rejects arguments, shell-metacharacter/flag filenames, poisoned `gradlew`/`CMakeLists.txt`, and raw socket/network egress calls (`SOCKET_EGRESS_PATTERNS`).
+- **Build/Socket Guard (`validate_compile_workspace`):** `compile_and_test` rejects arguments, shell-metacharacter/flag filenames, poisoned `gradlew`/`CMakeLists.txt`/`Makefile`/`package.json`, and raw socket/network egress calls (`SOCKET_EGRESS_PATTERNS`).
 - **Directory Pruning (`PRUNE_DIRS`):** `find_files` and `grep_search` skip `.git`, `.gradle`, `build`, `.idea`, `.cxx`, `captures`, `__pycache__`, and `node_modules` (plus `SENSITIVE_DIRS` and secret globs).
 - **Kotlin Sanitization (`sanitize_kotlin`):** `write_file` and `edit_file` strip `import kotlin.test.*` lines from `.kt` files so standalone `kotlinc` + `assert(condition)` runs without missing-test-dependency errors.
 
@@ -72,7 +72,7 @@ All filesystem tools in `mcp_server.py` are strictly confined to `WORKSPACE`:
 Run from the `unix-mcp-agent-harness/` directory (using the parent `../.venv` Python environment):
 
 ```bash
-# 1. Fast unit, Phase 3/4 & adversarial red-team security suites (32/32 passing)
+# 1. Fast unit, Phase 3/4 & adversarial red-team security suites (33/33 passing)
 ../.venv/bin/python -m unittest test_phase3.py test_redteam.py test_harness.py -v
 
 # 2. Full automated hygiene check (tests + demo + orphan/link audit + Docker smoke + PDF + snapshot)

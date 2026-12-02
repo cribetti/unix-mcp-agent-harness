@@ -53,3 +53,11 @@ sandbox:
 audit:
   audit_log: /var/log/agent-sandbox/audit.jsonl
   security_log: /var/log/agent-sandbox/security.jsonl
+
+security:
+  # Optional repo-specific secret/credential globs blocked across all MCP tools.
+  # Can also be overridden via MCP_EXTRA_BLOCKED_PATHS (comma-separated).
+  extra_blocked_paths:
+    - kubeconfig
+    - "*.tfvars"
+    - "firebase-adminsdk*.json"

@@ -168,10 +168,33 @@ def _expand_env_placeholders(value: Any, env: Mapping[str, str]) -> Any:
     return value
 
 
+def _parse_yaml_scalar(val: str) -> Any:
+    if (val.startswith('"') and val.endswith('"')) or (val.startswith("'") and val.endswith("'")):
+        return val[1:-1]
+    if val.startswith("[") and val.endswith("]"):
+        inner = val[1:-1].strip()
+        if not inner:
+            return []
+        return [_parse_yaml_scalar(part.strip()) for part in inner.split(",") if part.strip()]
+    if val.lower() in ("true", "false"):
+        return val.lower() == "true"
+    if val.lower() in ("null", "~"):
+        return None
+    try:
+        return int(val)
+    except ValueError:
+        try:
+            return float(val)
+        except ValueError:
+            return val
+
+
 def _parse_simple_yaml(text: str) -> dict[str, Any]:
-    """Minimal zero-dependency YAML subset parser (nested mappings + scalar values)."""
+    """Minimal zero-dependency YAML subset parser (nested mappings, lists, and scalar values)."""
     root: dict[str, Any] = {}
     stack: list[tuple[int, dict[str, Any]]] = [(-1, root)]
+    pending_list: tuple[int, dict[str, Any], str] | None = None
+
     for raw_line in text.splitlines():
         stripped = raw_line.strip()
         if not stripped or stripped.startswith("#"):
@@ -188,6 +211,17 @@ def _parse_simple_yaml(text: str) -> dict[str, Any]:
                 break
             cleaned_chars.append(ch)
         line = "".join(cleaned_chars).strip()
+        if not line:
+            continue
+
+        if line.startswith("- ") and pending_list is not None and indent > pending_list[0]:
+            _, parent_dict, list_key = pending_list
+            if not isinstance(parent_dict.get(list_key), list):
+                parent_dict[list_key] = []
+            parent_dict[list_key].append(_parse_yaml_scalar(line[2:].strip()))
+            continue
+
+        pending_list = None
         if ":" not in line:
             continue
         key, val = line.split(":", 1)
@@ -202,22 +236,9 @@ def _parse_simple_yaml(text: str) -> dict[str, Any]:
             child: dict[str, Any] = {}
             current[key] = child
             stack.append((indent, child))
+            pending_list = (indent, current, key)
         else:
-            if (val.startswith('"') and val.endswith('"')) or (val.startswith("'") and val.endswith("'")):
-                parsed: Any = val[1:-1]
-            elif val.lower() in ("true", "false"):
-                parsed = val.lower() == "true"
-            elif val.lower() in ("null", "~"):
-                parsed = None
-            else:
-                try:
-                    parsed = int(val)
-                except ValueError:
-                    try:
-                        parsed = float(val)
-                    except ValueError:
-                        parsed = val
-            current[key] = parsed
+            current[key] = _parse_yaml_scalar(val)
     return root
 
 
@@ -233,6 +254,59 @@ def load_provider_yaml(config_path: str, env: Mapping[str, str] | None = None) -
     if not isinstance(loaded, dict):
         raise ValueError(f"Config file '{config_path}' must contain a YAML mapping at top level.")
     return _expand_env_placeholders(loaded, env_map)
+
+
+def parse_extra_blocked_paths(raw: Any) -> tuple[str, ...]:
+    """Normalize comma-separated or list-valued extra secret glob patterns."""
+    if raw is None:
+        return ()
+    if isinstance(raw, str):
+        items = raw.split(",")
+    elif isinstance(raw, (list, tuple, set)):
+        items = [str(item) for item in raw if item is not None]
+    else:
+        raise ValueError("extra_blocked_paths must be a comma-separated string or list of glob strings.")
+
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in items:
+        pat = item.strip().replace("\\", "/")
+        while pat.startswith("./"):
+            pat = pat[2:]
+        pat = pat.lstrip("/")
+        if pat and pat not in seen:
+            seen.add(pat)
+            out.append(pat)
+    return tuple(out)
+
+
+def load_runtime_config(
+    config_path: str | None = None,
+    env: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
+    """Load full runtime YAML/env config including LLM, sandbox, audit, and security.extra_blocked_paths."""
+    env_map = env if env is not None else os.environ
+    cfg_file = config_path or env_map.get("LLM_CONFIG") or env_map.get("MCP_CONFIG") or None
+    loaded: dict[str, Any] = {}
+    if cfg_file:
+        loaded = load_provider_yaml(cfg_file, env=env_map)
+
+    sec_raw = loaded.get("security")
+    sec_cfg = dict(sec_raw) if isinstance(sec_raw, dict) else {}
+    env_extra = env_map.get("MCP_EXTRA_BLOCKED_PATHS")
+    if env_extra is not None:
+        extra_paths = parse_extra_blocked_paths(env_extra)
+    else:
+        extra_paths = parse_extra_blocked_paths(sec_cfg.get("extra_blocked_paths"))
+    sec_cfg["extra_blocked_paths"] = extra_paths
+
+    return {
+        "config_path": cfg_file,
+        "llm": loaded.get("llm", {}) if isinstance(loaded.get("llm"), dict) else {},
+        "sandbox": loaded.get("sandbox", {}) if isinstance(loaded.get("sandbox"), dict) else {},
+        "audit": loaded.get("audit", {}) if isinstance(loaded.get("audit"), dict) else {},
+        "security": sec_cfg,
+    }
 
 
 @dataclass(frozen=True)
