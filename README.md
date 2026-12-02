@@ -60,17 +60,18 @@ python3 demo_showcase.py
 # Run the showcase inside the hardened --network=none --read-only UID 10001 container
 python3 demo_showcase.py --docker
 
-# Run fast offline Phase 3/4, adversarial red-team, and harness tests (33/33 passing in ~10s)
+# Run fast offline Phase 3/4, adversarial red-team, and harness tests (34/34 passing in ~16s)
 python3 -m unittest test_phase3.py test_redteam.py test_harness.py -v
 
-# Run full hygiene loop (<20s: 33 tests + demo smoke + orphan/link checks + Docker smoke + PDF + snapshot)
+# Run full hygiene loop (34 tests + demo smoke + orphan/link checks + Docker smoke + PDF + snapshot)
 python3 maintenance_check.py
 
 # Refresh SESSION_HANDOFF.md live recovery snapshot & copy External Auditor Cold-Start Card
 python3 recovery_snapshot.py --copy
 
-# Verify tamper-evident SHA-256 hash chain in a session's audit.jsonl
+# Verify tamper-evident SHA-256 hash chain or export a sanitized diagnostic bundle
 python3 audit_logger.py --verify audit.jsonl
+python3 audit_logger.py --export-diag audit.jsonl --security-log security.jsonl
 
 # Export Critic-approved trajectories for Apple Silicon MLX LoRA fine-tuning
 python3 rlvr_mlx.py

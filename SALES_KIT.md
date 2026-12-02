@@ -48,7 +48,7 @@ Engineering leaders want autonomous AI agents to triage bugs, patch concurrency 
 | **Model Sovereignty** | Model-agnostic `providers.py` + `config.example.yaml` (`CLI > env > YAML > preset`) across Ollama, vLLM, Bedrock, Vertex AI, Azure OpenAI, and OpenRouter; `ProviderAPIError` & `sanitize_error_message()` scrub `LLM_API_KEY` from errors, logs, and `audit.jsonl` | `test_phase3.py` (`test_02`, `test_03`) |
 | **Deterministic Verification** | Dual-agent Coder + fresh-context `run_critic` (`temperature=0.0`); zero-argument `compile_and_test` across Gradle/JUnit XML, CMake/CTest, `kotlinc`, `g++`, `gcc`; `validate_critic_artifacts()` enforces real `@@` diff hunks on target files | `test_harness.py` (`19/19`), `eval.py` |
 | **Compliance & Auditability** | Process-safe (`fcntl.flock`) SHA-256 hash-chained `audit.jsonl` logging `session_start`, `tool_call`, `security_block`, `compile_and_test`, `git_diff_sha256`, and `session_end` with secret redaction | `audit_logger.py --verify`, `test_phase3.py` (`test_04`) |
-| **Adversarial Resilience** | Automated blocking of `../`, URL/double-URL traversal, null bytes, dangling/chained symlinks, prefix collisions, `rg --` flag injection, poisoned `gradlew`/`CMakeLists.txt`/`Makefile`/`package.json`, and raw C/Kotlin socket egress | `eval.py --security-gate`, `demo_showcase.py` (`33/33` suite passing) |
+| **Adversarial Resilience** | Automated blocking of `../`, URL/double-URL traversal, null bytes, dangling/chained symlinks, prefix collisions, `rg --` flag injection, poisoned `gradlew`/`CMakeLists.txt`/`Makefile`/`package.json`, and raw C/Kotlin socket egress | `eval.py --security-gate`, `demo_showcase.py` (`34/34` suite passing) |
 
 ---
 
@@ -65,7 +65,8 @@ Designed for engineering and AppSec teams who want production-grade proof inside
   * Configure `AGENTS.md` architecture rules and deterministic `compile_and_test` + JUnit/CTest Critic gates across representative backlog bugs and security fixes.
 * **Days 8–10 — Red-Team Audit & Handoff**
   * Run `test_redteam.py`, `test_phase3.py`, and live repo prompt-injection drills against your VPC deployment.
-  * Deliver verified `audit.jsonl` compliance artifacts (`audit_logger.py --verify`), baseline vs. pilot metrics, and full SecOps/DevOps runbooks (`deploy/QUICKSTART.md`).
+  * Deliver verified `audit.jsonl` compliance artifacts (`audit_logger.py --verify`), baseline vs. pilot metrics, and SecOps/DevOps runbooks (`deploy/QUICKSTART.md`).
+* **Business-Hours Async Support (`Mon–Fri, 9 AM–6 PM ET`):** Teams export sanitized diagnostics offline via `audit_logger.py --export-diag` (or share `audit.jsonl` + `security.jsonl`) for rapid async turnaround—zero live VPC access or on-call pager required.
 
 ---
 

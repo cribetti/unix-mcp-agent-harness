@@ -36,7 +36,7 @@ Project instructions and architectural reference for AI agents operating in this
 
 - **Enterprise Packaging, Security, Audit, Demo & Hygiene (`providers.py`, `audit_logger.py`, `deploy/`, `demo_showcase.py`, `maintenance_check.py`, `recovery_snapshot.py`):**
   - `providers.py` + `config.example.yaml` (`requirements.txt` deps): Unified provider resolution (`CLI > env > YAML > preset`) across Ollama, vLLM/TGI, Bedrock, Vertex AI, Azure OpenAI, and OpenRouter with API-key redaction (`ProviderAPIError`, `sanitize_error_message()`).
-  - `audit_logger.py`: Process-safe (`fcntl.flock`), SHA-256 hash-chained `audit.jsonl` compliance logger (`--audit-log` / `MCP_AUDIT_LOG`) and offline verifier (`audit_logger.py --verify`).
+  - `audit_logger.py`: Process-safe (`fcntl.flock`), SHA-256 hash-chained `audit.jsonl` compliance logger (`--audit-log` / `MCP_AUDIT_LOG`), offline verifier (`--verify`), and sanitized diagnostic bundle exporter (`--export-diag`).
   - `deploy/`: Hardened non-root container deployment bundle (`deploy/Dockerfile`, `deploy/docker-compose.yml`, `deploy/docker-compose.vpc.yml`, `deploy/QUICKSTART.md`, `.dockerignore`) enforcing `UID 10001`, `read_only: true`, `network_mode: none` default, `cap_drop: [ALL]`, and `no-new-privileges:true`.
   - `demo_showcase.py` + `DEMO_SCRIPT.md` + `SALES_KIT.md` / `SALES_KIT.pdf`: One-command 3-act enterprise demo (`--docker` runs inside the hardened container) and client technical brief.
   - `maintenance_check.py` & `recovery_snapshot.py`: Automated hygiene runner (unit/red-team/Phase 3 tests, `demo_showcase.py`, orphan-file audit, markdown link check, live Docker container smoke check, `SALES_KIT.pdf` freshness, and `SESSION_HANDOFF.md` snapshot refresh) and `CHANGELOG.md` milestone log.
@@ -72,7 +72,7 @@ All filesystem tools in `mcp_server.py` are strictly confined to `WORKSPACE`:
 Run from the `unix-mcp-agent-harness/` directory (using the parent `../.venv` Python environment):
 
 ```bash
-# 1. Fast unit, Phase 3/4 & adversarial red-team security suites (33/33 passing)
+# 1. Fast unit, Phase 3/4 & adversarial red-team security suites (34/34 passing)
 ../.venv/bin/python -m unittest test_phase3.py test_redteam.py test_harness.py -v
 
 # 2. Full automated hygiene check (tests + demo + orphan/link audit + Docker smoke + PDF + snapshot)

@@ -481,6 +481,82 @@ class TestPhase3EnterprisePackaging(unittest.TestCase):
         self.assertIn("--cap-drop=ALL", docker_cmd)
         self.assertIn("--security-opt=no-new-privileges:true", docker_cmd)
 
+    def test_07_audit_diag_export_and_secret_redaction(self):
+        with tempfile.TemporaryDirectory() as td:
+            audit_path = os.path.join(td, "audit.jsonl")
+            sec_path = os.path.join(td, "security.jsonl")
+            out_path = os.path.join(td, "diag.json")
+            secret_tok = "sk-live-super-secret-987654321"
+            bearer_tok = "bearer-secret-token-xyz"
+
+            logger = audit_logger.AuditLogger(audit_path, session_id="diag-sess-1", secrets=[secret_tok])
+            logger.log_session_start(
+                workspace=td,
+                provider="bedrock",
+                model="anthropic.claude-3-5-sonnet",
+                base_url=f"https://user:{bearer_tok}@bedrock.internal/v1",
+                sandbox="docker",
+                spec="Fix race condition",
+            )
+            logger.log_tool_call(
+                tool="read_file",
+                arguments={"path": "main.c", "token": bearer_tok},
+                output=f"int main() {{ /* Bearer {bearer_tok} {secret_tok} */ return 0; }}",
+                turn=1,
+            )
+            logger.log_session_end(status="approved", turns=1, security_blocks=1, git_diff="diff --git a/main.c b/main.c")
+
+            with open(sec_path, "w", encoding="utf-8") as f:
+                f.write(json.dumps({
+                    "event_type": "security_violation",
+                    "tool": "read_file",
+                    "target": "kubeconfig",
+                    "category": "sensitive_file",
+                    "reason": f"Blocked token={bearer_tok} access to kubeconfig",
+                }) + "\n")
+
+            env_override = {
+                "LLM_PROVIDER": "bedrock",
+                "LLM_MODEL": "anthropic.claude-3-5-sonnet",
+                "LLM_BASE_URL": f"https://svc:{bearer_tok}@bedrock.internal/v1",
+                "LLM_API_KEY": secret_tok,
+                "MCP_SANDBOX": "docker",
+                "MCP_EXTRA_BLOCKED_PATHS": "kubeconfig, *.tfvars",
+            }
+            bundle = audit_logger.export_diagnostics(audit_path, security_log_path=sec_path, env=env_override)
+            self.assertTrue(bundle["audit_verification"]["valid"])
+            self.assertEqual(bundle["audit_verification"]["entry_count"], 3)
+            self.assertEqual(bundle["summary"]["total_audit_entries"], 3)
+            self.assertEqual(bundle["summary"]["total_security_events"], 1)
+            self.assertEqual(bundle["summary"]["security_categories"], {"sensitive_file": 1})
+            self.assertEqual(bundle["environment"]["sandbox_mode"], "docker")
+            self.assertEqual(bundle["environment"]["extra_blocked_paths"], ["kubeconfig", "*.tfvars"])
+            self.assertEqual(bundle["environment"]["llm_provider"], "bedrock")
+            self.assertTrue(bundle["environment"]["llm_api_key_configured"])
+
+            serialized = json.dumps(bundle)
+            self.assertNotIn(secret_tok, serialized)
+            self.assertNotIn(bearer_tok, serialized)
+            self.assertIn("[REDACTED]", serialized)
+
+            # Verify CLI --export-diag works to stdout and --out without leaking secrets
+            cli_env = {**os.environ, **env_override}
+            proc = subprocess.run(
+                [sys.executable, AUDIT_LOGGER_SCRIPT, "--export-diag", audit_path, "--security-log", sec_path, "--out", out_path],
+                capture_output=True,
+                text=True,
+                env=cli_env,
+                timeout=10,
+                check=True,
+            )
+            self.assertIn("Exported sanitized diagnostic bundle", proc.stdout)
+            with open(out_path, "r", encoding="utf-8") as f:
+                raw_diag = f.read()
+            self.assertNotIn(secret_tok, raw_diag)
+            self.assertNotIn(bearer_tok, raw_diag)
+            parsed = json.loads(raw_diag)
+            self.assertTrue(parsed["audit_verification"]["valid"])
+
 
 if __name__ == "__main__":
     unittest.main()

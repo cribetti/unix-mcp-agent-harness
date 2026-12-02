@@ -142,3 +142,25 @@ docker compose run --rm --entrypoint python agent-sandbox /app/audit_logger.py -
 | Linux capabilities | `cap_drop: [ALL]` |
 | Resource limits | `cpus: "2.0"`, `mem_limit: 2g`, `pids_limit: 256` |
 | Secret redaction | `LLM_API_KEY` and sensitive tokens automatically scrubbed from errors, logs, and `audit.jsonl` |
+
+---
+
+## 6. Support & Diagnostics Workflow (Business-Hours Async)
+
+Pilot and enterprise deployments operate **100% inside your VPC** with zero inbound access, zero SSH/VPN tunnels, and zero 24/7 on-call pager requirements. Support is provided **asynchronously during standard US Eastern business hours (`Mon–Fri, 9:00 AM – 6:00 PM ET`)** with rapid turnaround from offline-exported, secret-redacted diagnostic artifacts:
+
+1. **Generate a One-Command Sanitized Diagnostic Bundle (`--export-diag`):**
+   ```bash
+   # Inside the container (prints JSON to stdout for copy-paste, or pass --out /var/log/agent-sandbox/diag.json)
+   docker compose run --rm --entrypoint python agent-sandbox /app/audit_logger.py \
+     --export-diag /var/log/agent-sandbox/audit.jsonl \
+     --security-log /var/log/agent-sandbox/security.jsonl
+
+   # Or on the host using the project virtualenv (saving to diag.json)
+   ../../.venv/bin/python ../audit_logger.py \
+     --export-diag ./logs/audit.jsonl \
+     --security-log ./logs/security.jsonl \
+     --out ./logs/diag.json
+   ```
+   `--export-diag` runs offline SHA-256 chain verification, summarizes event counts and runtime posture (Python version, sandbox mode, active `MCP_EXTRA_BLOCKED_PATHS`, configured provider/model without secrets), and scrubs API keys, Bearer tokens, and credentials across every field.
+2. **Or Paste Raw Logs Directly:** Because `audit.jsonl` and `security.jsonl` automatically redact `LLM_API_KEY` and sensitive tokens at write time, you can also attach or paste those files directly in your support thread.

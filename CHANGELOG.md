@@ -2,12 +2,14 @@
 
 All notable milestones for the air-gapped Coder + Critic MCP harness and RLVR pipeline are documented in this file.
 
-## [Phase 4] — 2026-12-02 — Custom Secret Denylist (`MCP_EXTRA_BLOCKED_PATHS`), `Makefile`/`package.json` Injection Guard & Modular Sales Kit
+## [Phase 4] — 2026-12-02 — Custom Secret Denylist (`MCP_EXTRA_BLOCKED_PATHS`), `Makefile`/`package.json` Guard, `--export-diag` & Async Support Docs
 - **Configurable Custom Secret Denylist (`mcp_server.py`, `providers.py`, `config.example.yaml`, `orchestrator.py`):**
   - Added `MCP_EXTRA_BLOCKED_PATHS` (comma-separated globs, e.g. `kubeconfig,*.tfvars,firebase-adminsdk*.json`), `--extra-blocked-paths`, and `security.extra_blocked_paths` in `config.example.yaml` via `providers.load_runtime_config()` (with YAML list support in `_parse_simple_yaml()`), enforced across `is_sensitive_path()`, `find_files`, and `rg` exclusions in `grep_search`.
 - **Extended Build-Script Injection Guard (`mcp_server.py`, `test_redteam.py`):**
-  - Extended `validate_compile_workspace()` to scan `Makefile` and `package.json` alongside `gradlew` and `CMakeLists.txt` against `DANGEROUS_COMMAND_PATTERNS`.
-  - Added `test_07_extra_blocked_paths_and_build_script_guards` (`8/8` `test_redteam.py`, `33/33` combined suite).
+  - Extended `validate_compile_workspace()` to scan `Makefile` and `package.json` alongside `gradlew` and `CMakeLists.txt` against `DANGEROUS_COMMAND_PATTERNS`, verified by `test_07_extra_blocked_paths_and_build_script_guards` (`8/8` `test_redteam.py`).
+- **One-Command Sanitized Diagnostics & Business-Hours Async Support (`audit_logger.py`, `deploy/QUICKSTART.md`, `SALES_KIT.md`, `test_phase3.py`):**
+  - Added `audit_logger.py --export-diag` (`--security-log`, `--out`, stdout default) running offline SHA-256 verification, summarizing audit/security events + runtime posture (`python_version`, `sandbox_mode`, `MCP_EXTRA_BLOCKED_PATHS`, configured provider/model), and scrubbing all secrets (`LLM_API_KEY`, Bearer/`sk-`/URL userinfo tokens), verified by `test_07_audit_diag_export_and_secret_redaction` (`7/7` `test_phase3.py`, `34/34` combined suite).
+  - Documented the US Eastern business-hours (`Mon–Fri, 9 AM–6 PM ET`) async support & diagnostics workflow in `deploy/QUICKSTART.md` and `SALES_KIT.md` (preserving 2-page `SALES_KIT.pdf`).
 - **Showcase & Modular Sales Kit Updates (`demo_showcase.py`, `DEMO_SCRIPT.md`, `SALES_KIT.md`, `SALES_KIT.pdf`, `maintenance_check.py`):**
   - Added `TASK` / `VECTOR` / `VERIFY` context pill badges to `demo_showcase.py` (`1f32d7d`) and Modular Product Options (Option A: Standalone MCP Server vs. Option B: Full Autonomous Sandbox) to `SALES_KIT.md` / 2-page `SALES_KIT.pdf` (`d344ff0`).
 

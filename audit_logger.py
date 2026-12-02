@@ -16,14 +16,16 @@ insertion, reordering, or post-hoc modification.
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 from datetime import datetime, timezone
 import hashlib
 import json
 import os
+import platform
 import re
 import sys
 import threading
-from typing import Any, Iterable
+from typing import Any, Iterable, Mapping
 import uuid
 
 try:
@@ -40,6 +42,8 @@ _SECRET_TEXT_PATTERNS = (
     re.compile(r"(Bearer\s+)[A-Za-z0-9._\-+/=]{6,}", re.IGNORECASE),
     re.compile(r"\bsk-[A-Za-z0-9_\-]{8,}"),
     re.compile(r"\bAIza[0-9A-Za-z_\-]{12,}"),
+    re.compile(r"((?:api[-_]?key|authorization|x-api-key|token|secret|password)\s*[:=]\s*['\"]?)([^\s'\",;}{]+)", re.IGNORECASE),
+    re.compile(r"(https?://)([^/@\s]+)@"),
 )
 _SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
 
@@ -57,6 +61,8 @@ def _scrub_string(text: str, extra_secrets: Iterable[str] = ()) -> str:
     cleaned = _SECRET_TEXT_PATTERNS[0].sub(r"\1[REDACTED]", cleaned)
     cleaned = _SECRET_TEXT_PATTERNS[1].sub("[REDACTED]", cleaned)
     cleaned = _SECRET_TEXT_PATTERNS[2].sub("[REDACTED]", cleaned)
+    cleaned = _SECRET_TEXT_PATTERNS[3].sub(r"\1[REDACTED]", cleaned)
+    cleaned = _SECRET_TEXT_PATTERNS[4].sub(r"\1[REDACTED]@", cleaned)
     if len(cleaned) > 2000:
         cleaned = cleaned[:2000] + "... [truncated]"
     return cleaned
@@ -65,7 +71,7 @@ def _scrub_string(text: str, extra_secrets: Iterable[str] = ()) -> str:
 def redact_sensitive(value: Any, *, key_name: str = "", extra_secrets: Iterable[str] = ()) -> Any:
     """Recursively redact sensitive credential fields and secret tokens before writing to compliance logs."""
     low_key = key_name.lower()
-    if low_key and any(marker in low_key for marker in SENSITIVE_KEY_MARKERS):
+    if low_key and not isinstance(value, bool) and any(marker in low_key for marker in SENSITIVE_KEY_MARKERS):
         return "[REDACTED]"
     if isinstance(value, dict):
         return {str(k): redact_sensitive(v, key_name=str(k), extra_secrets=extra_secrets) for k, v in value.items()}
@@ -366,10 +372,137 @@ def verify_audit_log(log_path: str) -> tuple[bool, list[str], int]:
     return len(errors) == 0, errors, count
 
 
+def _collect_env_secrets(env: Mapping[str, str]) -> list[str]:
+    """Gather secret-like environment variable values so exported diagnostics never leak credentials."""
+    secrets: list[str] = []
+    for k, v in env.items():
+        val = (v or "").strip()
+        if not val or val in _NON_SECRET_PLACEHOLDERS or len(val) < 4:
+            continue
+        low_k = k.lower()
+        if any(m in low_k for m in ("key", "secret", "token", "password", "passwd", "auth")):
+            if val not in secrets:
+                secrets.append(val)
+    return secrets
+
+
+def _read_sanitized_jsonl(path: str, extra_secrets: Iterable[str]) -> list[dict[str, Any]]:
+    if not path or not os.path.isfile(path):
+        return []
+    events: list[dict[str, Any]] = []
+    with open(path, "r", encoding="utf-8", errors="replace") as f:
+        for line_no, raw in enumerate(f, 1):
+            stripped = raw.strip()
+            if not stripped:
+                continue
+            try:
+                parsed = json.loads(stripped)
+            except json.JSONDecodeError:
+                events.append({"_line": line_no, "_raw": redact_sensitive(stripped, extra_secrets=extra_secrets)})
+                continue
+            events.append(redact_sensitive(parsed, extra_secrets=extra_secrets))
+    return events
+
+
+def _sanitize_url_for_diag(raw_url: str, extra_secrets: Iterable[str]) -> str:
+    cleaned = (raw_url or "").strip()
+    if not cleaned:
+        return ""
+    cleaned = re.sub(r"(https?://)([^/@\s]+)@", r"\1[REDACTED]@", cleaned)
+    return str(redact_sensitive(cleaned, extra_secrets=extra_secrets))
+
+
+def export_diagnostics(
+    audit_path: str,
+    *,
+    security_log_path: str | None = None,
+    env: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
+    """Build a sanitized, copy-paste-ready diagnostic bundle for offline business-hours support."""
+    env_map = env if env is not None else os.environ
+    env_secrets = _collect_env_secrets(env_map)
+
+    resolved_sec_path = (security_log_path or env_map.get("MCP_SECURITY_LOG") or "").strip()
+    if not resolved_sec_path and audit_path:
+        sibling = os.path.join(os.path.dirname(os.path.abspath(audit_path)), "security.jsonl")
+        if os.path.isfile(sibling):
+            resolved_sec_path = sibling
+
+    ok, errors, count = verify_audit_log(audit_path)
+    audit_events = _read_sanitized_jsonl(audit_path, env_secrets)
+    security_events = _read_sanitized_jsonl(resolved_sec_path, env_secrets)
+
+    event_counts = Counter(
+        str(ev.get("event_type", "unknown")) for ev in audit_events if isinstance(ev, dict)
+    )
+    sec_categories = Counter(
+        str(ev.get("category", "unknown")) for ev in security_events if isinstance(ev, dict)
+    )
+
+    extra_blocked = [
+        p.strip()
+        for p in (env_map.get("MCP_EXTRA_BLOCKED_PATHS") or "").split(",")
+        if p.strip()
+    ]
+    uid = os.getuid() if hasattr(os, "getuid") else None
+
+    bundle: dict[str, Any] = {
+        "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+        "environment": {
+            "python_version": platform.python_version(),
+            "platform": platform.platform(),
+            "uid": uid,
+            "in_docker": os.path.exists("/.dockerenv") or env_map.get("MCP_IN_DOCKER") == "1",
+            "sandbox_mode": env_map.get("MCP_SANDBOX", "host"),
+            "extra_blocked_paths": extra_blocked,
+            "llm_provider": env_map.get("LLM_PROVIDER", "ollama"),
+            "llm_model": env_map.get("LLM_MODEL", ""),
+            "llm_base_url": _sanitize_url_for_diag(env_map.get("LLM_BASE_URL", ""), env_secrets),
+            "llm_api_key_configured": bool((env_map.get("LLM_API_KEY") or "").strip()),
+        },
+        "audit_verification": {
+            "log_path": audit_path,
+            "valid": ok,
+            "entry_count": count,
+            "errors": redact_sensitive(errors, extra_secrets=env_secrets),
+        },
+        "summary": {
+            "total_audit_entries": len(audit_events),
+            "event_counts": dict(sorted(event_counts.items())),
+            "total_security_events": len(security_events),
+            "security_categories": dict(sorted(sec_categories.items())),
+        },
+        "audit_events": audit_events,
+        "security_log_path": resolved_sec_path or None,
+        "security_events": security_events,
+    }
+    return redact_sensitive(bundle, extra_secrets=env_secrets)
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Verify tamper-evident SHA-256 hash chain in audit.jsonl")
-    parser.add_argument("--verify", required=True, help="Path to audit.jsonl file to verify")
+    parser = argparse.ArgumentParser(
+        description="Verify tamper-evident SHA-256 hash chain or export sanitized diagnostics from audit.jsonl"
+    )
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--verify", help="Path to audit.jsonl file to verify")
+    mode.add_argument("--export-diag", help="Path to audit.jsonl file to export as a sanitized diagnostic JSON bundle")
+    parser.add_argument("--security-log", default=None, help="Optional security.jsonl path to include in --export-diag")
+    parser.add_argument("--out", default=None, help="Optional output file path for --export-diag (default: stdout)")
     args = parser.parse_args()
+
+    if args.export_diag:
+        bundle = export_diagnostics(args.export_diag, security_log_path=args.security_log)
+        rendered = json.dumps(bundle, indent=2, ensure_ascii=False) + "\n"
+        if args.out:
+            out_dir = os.path.dirname(os.path.abspath(args.out))
+            if out_dir:
+                os.makedirs(out_dir, exist_ok=True)
+            with open(args.out, "w", encoding="utf-8") as f:
+                f.write(rendered)
+            print(f"OK: Exported sanitized diagnostic bundle to {args.out}")
+        else:
+            sys.stdout.write(rendered)
+        return 0
 
     ok, errors, count = verify_audit_log(args.verify)
     if ok:
