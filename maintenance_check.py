@@ -36,28 +36,29 @@ CHROME_CANDIDATES = (
 )
 
 _SALES_KIT_CSS = """
-@page { size: letter; margin: 0.36in 0.46in; }
+@page { size: letter; margin: 0.30in 0.44in; }
 * { box-sizing: border-box; }
-body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #111827; font-size: 8.3pt; line-height: 1.32; margin: 0; }
-h1 { font-size: 15pt; font-weight: 700; color: #0f172a; margin: 0 0 2px 0; letter-spacing: -0.01em; }
-.subtitle { font-size: 8.8pt; color: #0369a1; margin-bottom: 7px; padding-bottom: 5px; border-bottom: 2px solid #0284c7; }
-h2 { font-size: 10.2pt; font-weight: 700; color: #0f172a; margin: 8px 0 4px 0; padding-bottom: 2px; border-bottom: 1px solid #cbd5e1; break-after: avoid; }
+body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #111827; font-size: 7.9pt; line-height: 1.27; margin: 0; }
+h1 { font-size: 14.5pt; font-weight: 700; color: #0f172a; margin: 0 0 2px 0; letter-spacing: -0.01em; }
+.subtitle { font-size: 8.6pt; color: #0369a1; margin-bottom: 6px; padding-bottom: 4px; border-bottom: 2px solid #0284c7; }
+h2 { font-size: 9.8pt; font-weight: 700; color: #0f172a; margin: 7px 0 3px 0; padding-bottom: 2px; border-bottom: 1px solid #cbd5e1; break-after: avoid; }
 h2.page-break-before { break-before: page; margin-top: 0; }
-h3 { font-size: 8.8pt; font-weight: 700; color: #1e293b; margin: 6px 0 2px 0; break-after: avoid; }
-p { margin: 0 0 4px 0; }
+h3 { font-size: 8.5pt; font-weight: 700; color: #1e293b; margin: 5px 0 2px 0; break-after: avoid; }
+p { margin: 0 0 3px 0; }
 hr { display: none; }
-ul, ol { margin: 2px 0 4px 0; padding-left: 16px; }
-li { margin-bottom: 1.5px; }
-li.sub-li { margin-left: 12px; list-style-type: circle; color: #334155; }
-code { font-family: "SFMono-Regular", Menlo, Monaco, Consolas, monospace; font-size: 7.4pt; background: #f1f5f9; color: #0f172a; padding: 0.5px 3px; border-radius: 3px; border: 1px solid #e2e8f0; }
-table { width: 100%; border-collapse: collapse; margin: 4px 0 4px 0; font-size: 7.6pt; line-height: 1.26; }
-th, td { border: 1px solid #cbd5e1; padding: 4px 6px; text-align: left; vertical-align: top; }
-th { background: #0f172a; color: #f8fafc; font-weight: 600; font-size: 7.8pt; }
+ul, ol { margin: 2px 0 3px 0; padding-left: 15px; }
+li { margin-bottom: 1px; }
+li.sub-li { margin-left: 11px; list-style-type: circle; color: #334155; }
+code { font-family: "SFMono-Regular", Menlo, Monaco, Consolas, monospace; font-size: 7.1pt; background: #f1f5f9; color: #0f172a; padding: 0.5px 2.5px; border-radius: 3px; border: 1px solid #e2e8f0; }
+table { width: 100%; border-collapse: collapse; margin: 3px 0 4px 0; font-size: 7.3pt; line-height: 1.22; }
+th, td { border: 1px solid #cbd5e1; padding: 3px 5px; text-align: left; vertical-align: top; }
+th { background: #0f172a; color: #f8fafc; font-weight: 600; font-size: 7.5pt; }
+th code { background: #1e293b; color: #f8fafc; border-color: #334155; }
 tr:nth-child(even) td { background: #f8fafc; }
 tr { break-inside: avoid; }
-blockquote { margin: 3px 0 6px 0; padding: 5px 9px; background: #f8fafc; border: 1px solid #cbd5e1; border-left: 3.5px solid #0284c7; border-radius: 3px; font-size: 7.8pt; line-height: 1.28; break-inside: avoid; }
-blockquote p { margin: 0 0 3px 0; }
-blockquote .qbullet { margin: 0 0 1.5px 8px; }
+blockquote { margin: 2px 0 4px 0; padding: 4px 8px; background: #f8fafc; border: 1px solid #cbd5e1; border-left: 3.5px solid #0284c7; border-radius: 3px; font-size: 7.4pt; line-height: 1.23; break-inside: avoid; }
+blockquote p { margin: 0 0 2px 0; }
+blockquote .qbullet { margin: 0 0 1px 8px; }
 blockquote .qspacer { height: 1px; }
 """
 

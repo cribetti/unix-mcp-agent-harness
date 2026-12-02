@@ -21,7 +21,26 @@ Engineering leaders want autonomous AI agents to triage bugs, patch concurrency 
 
 ---
 
-## 2. Enterprise Security & Readiness Matrix
+## 2. Modular Product Options
+
+`unix-mcp-agent-harness` is structured into two cleanly decoupled layers so security and platform teams can adopt protocol-level containment immediately or deploy the full autonomous worker:
+
+* **Product 1 — Zero-Trust MCP Server (`mcp_server.py`):** Drop-in JSON-RPC 2.0 `stdio` tool server for teams with existing MCP clients (**Claude Code, Cursor, Windsurf, Cline**, or internal agents). Enforces symlink-safe `safe_path()` jailing, `is_sensitive_path()` secret blocking, zero raw shell access, deterministic `compile_and_test` execution, and SHA-256 hash-chained `audit.jsonl` logging (`audit_logger.py`).
+* **Product 2 — Turnkey Dual-Agent Sandbox (`orchestrator.py` + `deploy/`):** Complete self-hosted autonomous bug-triage worker running inside a hardened non-root (`UID 10001`), `read_only: true`, `--network=none` Docker container (`deploy/Dockerfile`, `deploy/docker-compose.yml`). Pairs a Coder agent with a fresh-context Critic gate (`run_critic`) and model-agnostic `providers.py` routing (Ollama, vLLM, Bedrock, Vertex AI, Azure OpenAI, OpenRouter).
+
+### Deployment Options Comparison
+
+| Dimension | Option A: Hardened MCP Server Only (`mcp_server.py`) | Option B: Full Autonomous Sandbox (`orchestrator.py` + `deploy/`) |
+| :--- | :--- | :--- |
+| **Target Buyer / Team** | Teams already standardized on Claude Code, Cursor, Windsurf, Cline, or custom agent loops | Platform, AppSec & Dev teams wanting a self-hosted autonomous bug-triage appliance |
+| **Core Runtime** | Standalone JSON-RPC 2.0 `stdio` server + `audit_logger.py` | Full Coder + fresh-context Critic loop + `providers.py` + `mcp_server.py` |
+| **Security Boundary** | `safe_path()`, `is_sensitive_path()`, `validate_compile_workspace()`, zero raw `bash` | Everything in Option A + `UID 10001`, `read_only: true`, `cap_drop: [ALL]`, `network_mode: none` |
+| **Verification & Audit** | Deterministic `compile_and_test` + `git_diff` + SHA-256 `audit.jsonl` | Everything in Option A + independent fresh-context Critic + `git_diff_sha256` gate |
+| **LLM Routing** | Driven by your existing MCP host/IDE client | `providers.py` (`CLI > env > YAML`) across Ollama, vLLM, Bedrock, Vertex, Azure, OpenRouter |
+
+---
+
+## 3. Enterprise Security & Readiness Matrix
 
 | Capability Pillar | Technical Control & Implementation | Verifiable Proof |
 | :--- | :--- | :--- |
@@ -33,7 +52,7 @@ Engineering leaders want autonomous AI agents to triage bugs, patch concurrency 
 
 ---
 
-## 3. Two-Week Fixed-Fee VPC Sandbox Pilot
+## 4. Two-Week Fixed-Fee VPC Sandbox Pilot
 
 Designed for engineering and AppSec teams who want production-grade proof inside their own environment in 10 business days—without long procurement cycles or cloud data exposure.
 
@@ -50,7 +69,7 @@ Designed for engineering and AppSec teams who want production-grade proof inside
 
 ---
 
-## 4. Ready-to-Send Outreach Templates
+## 5. Ready-to-Send Outreach Templates
 
 ### Template A — Cold Email (CTO / VP Engineering / Head of Platform)
 > **Subject:** Air-gapped AI coding sandbox inside your VPC (2-min demo + audit trail)
