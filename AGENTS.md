@@ -51,8 +51,8 @@ All filesystem tools in `mcp_server.py` are strictly confined to `WORKSPACE`:
   - Blocks null bytes (`\x00` / `%00`), URL/double-URL-encoded traversal, home-relative (`~`) paths, prefix-collision sibling paths, and sensitive files/directories (`is_sensitive_path()`: `.env*`, `.git`, `.ssh`, `.aws`, `.gnupg`, credentials, keystores, `.pem`/`.key`/`.p12`/`.jks`, plus client-configurable globs via `MCP_EXTRA_BLOCKED_PATHS` / `--extra-blocked-paths` / `security.extra_blocked_paths` in `providers.load_runtime_config()`).
   - Enforces `os.path.commonpath([WORKSPACE, target]) == WORKSPACE` across `read_file`, `write_file`, `edit_file`, `find_files`, and `grep_search`.
   - Any breach emits a structured JSON `security_violation` event (`stderr` + optional `--security-log` / `MCP_SECURITY_LOG`) and raises `SecurityViolationError` (`ValueError`).
-- **Build/Socket Guard (`validate_compile_workspace`):** `compile_and_test` rejects arguments, shell-metacharacter/flag filenames, poisoned `gradlew`/`CMakeLists.txt`/`Makefile`/`package.json`, and raw socket/network egress calls (`SOCKET_EGRESS_PATTERNS`).
-- **Directory Pruning (`PRUNE_DIRS`):** `find_files` and `grep_search` skip `.git`, `.gradle`, `build`, `.idea`, `.cxx`, `captures`, `__pycache__`, and `node_modules` (plus `SENSITIVE_DIRS` and secret globs).
+- **Build/Socket Guard (`validate_compile_workspace`):** `compile_and_test` rejects arguments, shell-metacharacter/flag filenames, poisoned `gradlew`/`CMakeLists.txt`/`Makefile`/`package.json`/`pyproject.toml`/`Cargo.toml`/`go.mod`, poisoned polyglot process calls, and raw socket/network egress calls (`SOCKET_EGRESS_PATTERNS`).
+- **Directory Pruning (`PRUNE_DIRS`):** `find_files` and `grep_search` skip `.git`, `.gradle`, `build`, `.idea`, `.cxx`, `captures`, `__pycache__`, `.pytest_cache`, `.venv`, and `node_modules` (plus `SENSITIVE_DIRS` and secret globs).
 - **Kotlin Sanitization (`sanitize_kotlin`):** `write_file` and `edit_file` strip `import kotlin.test.*` lines from `.kt` files so standalone `kotlinc` + `assert(condition)` runs without missing-test-dependency errors.
 
 ## 3. MCP Tool Schemas (`mcp_server.py`)
@@ -64,15 +64,15 @@ All filesystem tools in `mcp_server.py` are strictly confined to `WORKSPACE`:
 | `read_file` | `path: string` (required), `start_line?: integer`, `end_line?: integer` | Line-numbered file reader with optional 1-based inclusive line window and 7,000-char truncation. |
 | `edit_file` | `path: string` (required), `old_str: string` (required), `new_str: string` (required) | Surgical exact-match replacement (with unique-indentation fallback); requires unique match and previews edited context. |
 | `write_file` | `path: string` (required), `content: string` (required) | Creates or overwrites a file inside `WORKSPACE` (auto-creating parent directories). |
-| `compile_and_test` | *(none)* | Auto-detects project type in priority order: (1) `./gradlew testDebugUnitTest --stacktrace` (180s), (2) `CMakeLists.txt` + `cmake`/`ctest` (60s), (3) `kotlinc` + `java -ea MainKt` (45s), (4) `g++ -std=c++17 *.cpp` (30s), (5) `gcc *.c` (30s). Output truncated head+tail at 7,500 chars. |
-| `git_diff` | *(none)* | Runs `git add -N` on source globs (`.kt`, `.kts`, `.java`, `.c`, `.cpp`, `.h`, `.hpp`, `.xml`, `.gradle`, `.properties`, `.md`, `CMakeLists.txt`) and returns `git diff HEAD` excluding `build/` and `.gradle/` (10,000-char cap). |
+| `compile_and_test` | *(none)* | Auto-detects project type in priority order: (1) `./gradlew testDebugUnitTest --stacktrace` (180s), (2) `CMakeLists.txt` + `cmake`/`ctest` (60s), (3) `Cargo.toml` (`cargo test`, 120s), (4) `go.mod` (`go test ./...`, 90s), (5) `package.json` (`npm test`, 90s), (6) `pyproject.toml`/`pytest.ini`/`test_*.py` (`pytest` or `unittest`, 60s), (7) `Makefile` (`make test`, 60s), (8) `kotlinc` + `java -ea MainKt` (45s), (9) `g++ -std=c++17 *.cpp` (30s), (10) `gcc *.c` (30s). Output truncated head+tail at 7,500 chars. |
+| `git_diff` | *(none)* | Runs `git add -N` on polyglot source/build globs (`.kt`, `.kts`, `.java`, `.c`, `.cpp`, `.cc`, `.h`, `.hpp`, `.py`, `.ts`, `.tsx`, `.js`, `.jsx`, `.go`, `.rs`, `.xml`, `.gradle`, `.properties`, `.yaml`, `.yml`, `.json`, `.toml`, `.md`, `CMakeLists.txt`, `Makefile`, `pyproject.toml`, `package.json`, `go.mod`, `Cargo.toml`) and returns `git diff HEAD` excluding `build/`, `.gradle/`, `node_modules/`, `__pycache__/`, and `.pytest_cache/` (10,000-char cap). |
 
 ## 4. Verification Commands
 
 Run from the `unix-mcp-agent-harness/` directory (using the parent `../.venv` Python environment):
 
 ```bash
-# 1. Fast unit, Phase 3/4 & adversarial red-team security suites (34/34 passing)
+# 1. Fast unit, Phase 3/4 & adversarial red-team security suites (35/35 passing)
 ../.venv/bin/python -m unittest test_phase3.py test_redteam.py test_harness.py -v
 
 # 2. Full automated hygiene check (tests + demo + orphan/link audit + Docker smoke + PDF + snapshot)

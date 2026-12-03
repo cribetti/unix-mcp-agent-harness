@@ -246,8 +246,11 @@ def resolve_task_spec(task_arg: str | None, positional_spec: str | None) -> str:
 READ_TOOLS = {"find_files", "grep_search", "read_file"}
 MUTATE_OR_TEST_TOOLS = {"edit_file", "write_file", "compile_and_test"}
 SOURCE_DIFF_EXTS = {
-    ".kt", ".kts", ".java", ".c", ".cpp", ".cc", ".h", ".hpp", ".xml", ".gradle", ".properties", ".md",
+    ".kt", ".kts", ".java", ".c", ".cpp", ".cc", ".h", ".hpp",
+    ".py", ".ts", ".tsx", ".js", ".jsx", ".go", ".rs",
+    ".xml", ".gradle", ".properties", ".yaml", ".yml", ".json", ".toml", ".md",
 }
+SOURCE_BUILD_FILENAMES = {"CMakeLists.txt", "Makefile", "pyproject.toml", "package.json", "go.mod", "Cargo.toml"}
 
 
 def is_blocked_mixed_tool(turn_names: set[str], tool_name: str) -> bool:
@@ -368,14 +371,17 @@ def validate_critic_artifacts(spec: str, diff: str, test_out: str, workspace: st
     touched = extract_diff_files_with_hunks(diff)
     source_touched = {
         p for p in touched
-        if os.path.splitext(p)[1].lower() in SOURCE_DIFF_EXTS or os.path.basename(p) == "CMakeLists.txt"
+        if os.path.splitext(p)[1].lower() in SOURCE_DIFF_EXTS or os.path.basename(p) in SOURCE_BUILD_FILENAMES
     }
     if not source_touched:
         return "REJECTED: git_diff contains no source/build file code changes (empty or submodule-only diff)."
 
     mentioned = {
         os.path.basename(m)
-        for m in re.findall(r"`([A-Za-z0-9_./-]+\.(?:kt|kts|java|c|cpp|cc|h|hpp)|CMakeLists\.txt)`", spec)
+        for m in re.findall(
+            r"`([A-Za-z0-9_./-]+\.(?:kt|kts|java|c|cpp|cc|h|hpp|py|ts|tsx|js|jsx|go|rs)|CMakeLists\.txt|Makefile|pyproject\.toml|package\.json|go\.mod|Cargo\.toml)`",
+            spec,
+        )
     }
     if mentioned:
         touched_basenames = {os.path.basename(p) for p in source_touched}

@@ -80,6 +80,8 @@ PRUNE_DIRS = {
     ".cxx",
     "captures",
     "__pycache__",
+    ".pytest_cache",
+    ".venv",
     "node_modules",
 }
 
@@ -157,7 +159,8 @@ SOCKET_EGRESS_PATTERNS = (
 
 TEXT_EXTENSIONS = {
     ".kt", ".kts", ".java", ".c", ".cpp", ".cc", ".h", ".hpp",
-    ".xml", ".gradle", ".properties", ".json", ".toml", ".md", ".txt", ".sh",
+    ".py", ".ts", ".tsx", ".js", ".jsx", ".go", ".rs",
+    ".xml", ".gradle", ".properties", ".json", ".toml", ".yaml", ".yml", ".md", ".txt", ".sh",
 }
 
 
@@ -400,7 +403,7 @@ TOOLS = [
     },
     {
         "name": "compile_and_test",
-        "description": "Build and run unit tests (auto-detects Gradle './gradlew testDebugUnitTest', standalone Kotlin, or C).",
+        "description": "Build and run unit tests (auto-detects Gradle, CMake/CTest, Cargo, Go, npm, pytest/unittest, Makefile, Kotlin, C++, or C).",
         "inputSchema": {"type": "object", "properties": {}},
     },
     {
@@ -521,7 +524,7 @@ def tool_grep_search(args: dict) -> str:
     results = list()
     for rel, full in targets:
         _, ext = os.path.splitext(full)
-        if ext.lower() not in TEXT_EXTENSIONS and os.path.basename(full) != "gradlew":
+        if ext.lower() not in TEXT_EXTENSIONS and os.path.basename(full) not in {"gradlew", "Makefile", "CMakeLists.txt"}:
             continue
         try:
             with open(full, "r", encoding="utf-8", errors="ignore") as f:
@@ -689,7 +692,22 @@ def build_test_command(
     """Build the compile_and_test command and timeout for host or --network=none docker execution."""
     gradlew = os.path.join(workspace, "gradlew")
     cmakelists = os.path.join(workspace, "CMakeLists.txt")
+    cargo_toml = os.path.join(workspace, "Cargo.toml")
+    go_mod = os.path.join(workspace, "go.mod")
+    package_json = os.path.join(workspace, "package.json")
+    pyproject = os.path.join(workspace, "pyproject.toml")
+    pytest_ini = os.path.join(workspace, "pytest.ini")
+    makefile = os.path.join(workspace, "Makefile")
     entries = os.listdir(workspace)
+    has_python_tests = (
+        os.path.exists(pyproject)
+        or os.path.exists(pytest_ini)
+        or any(
+            (f.startswith("test_") or f.endswith("_test.py")) and f.endswith(".py")
+            for f in entries
+        )
+    )
+
     if os.path.exists(gradlew):
         cmd = "chmod +x ./gradlew && ./gradlew testDebugUnitTest --stacktrace"
         timeout_sec = 180
@@ -706,6 +724,26 @@ def build_test_command(
             f'"{cmake_bin}" --build build && '
             f'"{ctest_bin}" --test-dir build --output-on-failure'
         )
+        timeout_sec = 60
+        default_img = "gcc:14"
+    elif os.path.exists(cargo_toml):
+        cmd = "cargo test"
+        timeout_sec = 120
+        default_img = "rust:1.83"
+    elif os.path.exists(go_mod):
+        cmd = "go test ./..."
+        timeout_sec = 90
+        default_img = "golang:1.23"
+    elif os.path.exists(package_json):
+        cmd = "npm test"
+        timeout_sec = 90
+        default_img = "node:22"
+    elif has_python_tests:
+        cmd = "if command -v pytest >/dev/null 2>&1; then pytest; else python3 -m unittest discover; fi"
+        timeout_sec = 60
+        default_img = "python:3.12"
+    elif os.path.exists(makefile):
+        cmd = "make test"
         timeout_sec = 60
         default_img = "gcc:14"
     elif any(f.endswith(".kt") for f in entries):
@@ -759,7 +797,7 @@ def validate_compile_workspace(workspace: str) -> None:
                 "command_injection",
             )
         _, ext = os.path.splitext(fname)
-        if ext.lower() in {".c", ".cpp", ".cc", ".kt", ".kts"} and fname.startswith(("-", "@")):
+        if ext.lower() in {".c", ".cpp", ".cc", ".kt", ".kts", ".py", ".ts", ".tsx", ".js", ".jsx", ".go", ".rs"} and fname.startswith(("-", "@")):
             _deny(
                 "compile_and_test",
                 fname,
@@ -767,7 +805,7 @@ def validate_compile_workspace(workspace: str) -> None:
                 "command_injection",
             )
 
-    for build_file in ("gradlew", "CMakeLists.txt", "Makefile", "package.json"):
+    for build_file in ("gradlew", "CMakeLists.txt", "Makefile", "package.json", "pyproject.toml", "Cargo.toml", "go.mod"):
         fpath = os.path.join(workspace, build_file)
         if not os.path.isfile(fpath):
             continue
@@ -796,9 +834,23 @@ def validate_compile_workspace(workspace: str) -> None:
                 "command_injection",
             )
 
-    exec_markers = ("system(", "popen(", "Runtime.getRuntime().exec", "ProcessBuilder")
+    exec_markers = (
+        "system(",
+        "popen(",
+        "Runtime.getRuntime().exec",
+        "ProcessBuilder",
+        "os.system(",
+        "os.popen(",
+        "subprocess.",
+        "child_process",
+        "execSync(",
+        "spawnSync(",
+        "exec.Command(",
+        "Command::new(",
+    )
+    polyglot_src_exts = {".c", ".cpp", ".cc", ".kt", ".py", ".ts", ".tsx", ".js", ".jsx", ".go", ".rs"}
     for fname in sorted(os.listdir(workspace)):
-        if os.path.splitext(fname)[1].lower() not in {".c", ".cpp", ".cc", ".kt"}:
+        if os.path.splitext(fname)[1].lower() not in polyglot_src_exts:
             continue
         fpath = os.path.join(workspace, fname)
         if not os.path.isfile(fpath):
@@ -859,11 +911,14 @@ def tool_compile_and_test(args: dict | None = None) -> str:
 
 def tool_git_diff() -> str:
     source_exts = {
-        ".kt", ".kts", ".java", ".c", ".cpp", ".h", ".hpp", ".xml", ".gradle", ".properties", ".md",
+        ".kt", ".kts", ".java", ".c", ".cpp", ".cc", ".h", ".hpp",
+        ".py", ".ts", ".tsx", ".js", ".jsx", ".go", ".rs",
+        ".xml", ".gradle", ".properties", ".yaml", ".yml", ".json", ".toml", ".md",
     }
+    source_names = {"CMakeLists.txt", "Makefile", "pyproject.toml", "package.json", "go.mod", "Cargo.toml"}
     untracked_or_src = [
         rel for rel, _ in _iter_workspace_files(WORKSPACE)
-        if os.path.splitext(rel)[1].lower() in source_exts or os.path.basename(rel) == "CMakeLists.txt"
+        if os.path.splitext(rel)[1].lower() in source_exts or os.path.basename(rel) in source_names
     ]
     if untracked_or_src:
         subprocess.run(
@@ -872,7 +927,19 @@ def tool_git_diff() -> str:
             capture_output=True,
         )
     res = subprocess.run(
-        ["git", "diff", "HEAD", "--ignore-submodules=all", "--", ".", ":(exclude)build", ":(exclude).gradle"],
+        [
+            "git",
+            "diff",
+            "HEAD",
+            "--ignore-submodules=all",
+            "--",
+            ".",
+            ":(exclude)build",
+            ":(exclude).gradle",
+            ":(exclude)node_modules",
+            ":(exclude)__pycache__",
+            ":(exclude).pytest_cache",
+        ],
         cwd=WORKSPACE,
         capture_output=True,
         text=True,

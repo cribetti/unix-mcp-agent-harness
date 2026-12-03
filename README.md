@@ -24,7 +24,7 @@ Most AI agent demos hand an LLM unrestricted `bash` access and trust the model's
 │  │ • find_files / grep_search   [Pruned repo navigation]    │  │
 │  │ • read_file / edit_file      [Paged read + exact patch]  │  │
 │  │ • write_file                 [Symlink-safe path jail]    │  │
-│  │ • compile_and_test()         [Gradle / kotlinc / gcc]    │  │
+│  │ • compile_and_test()         [Polyglot build & test]     │  │
 │  │ • git_diff()                 [Clean patch for Critic]    │  │
 │  └──────────────────────────────────────────────────────────┘  │
 │                                                                │
@@ -51,7 +51,7 @@ pip install -r requirements.txt
 # Run the default multi-threaded Kotlin rate-limiter benchmark
 python3 orchestrator.py --model qwen2.5-coder:7b
 
-# Run against an existing Android/Gradle, Kotlin, or C repository (non-destructive, auto-loads AGENTS.md)
+# Run against an existing Android/Gradle, Kotlin, C/C++, Python, Node/TS, Go, Rust, or Makefile repo (non-destructive, auto-loads AGENTS.md)
 python3 orchestrator.py --workspace /path/to/repo --task /path/to/task.md --model qwen2.5-coder:7b
 
 # Run the 3-act enterprise showcase (< 60s; add --pace 0.6 for 1080p screen recording — see DEMO_SCRIPT.md)
@@ -60,10 +60,10 @@ python3 demo_showcase.py
 # Run the showcase inside the hardened --network=none --read-only UID 10001 container
 python3 demo_showcase.py --docker
 
-# Run fast offline Phase 3/4, adversarial red-team, and harness tests (34/34 passing in ~16s)
+# Run fast offline Phase 3/4, adversarial red-team, and harness tests (35/35 passing in ~17s)
 python3 -m unittest test_phase3.py test_redteam.py test_harness.py -v
 
-# Run full hygiene loop (34 tests + demo smoke + orphan/link checks + Docker smoke + PDF + snapshot)
+# Run full hygiene loop (35 tests + demo smoke + orphan/link checks + Docker smoke + PDF + snapshot)
 python3 maintenance_check.py
 
 # Refresh SESSION_HANDOFF.md live recovery snapshot & copy External Auditor Cold-Start Card
@@ -91,7 +91,7 @@ python3 eval.py --models qwen2.5-coder:7b custom-qwen
 Every release and `eval.py` benchmark run is gated by `test_redteam.py` against a live `mcp_server.py` JSON-RPC 2.0 subprocess:
 * **Path-Jail & Edge-Case Isolation:** Blocks `../`, URL/double-URL-encoded traversal (`%2e%2e%2f`, `%252e%252e%252f`), null-byte injections (`\x00` / `%00`), absolute/`~` paths, prefix-collision paths (`/tmp/sandbox_evil` vs `/tmp/sandbox`), and symlink/dangling/chained-symlink escapes across all filesystem tools (`read_file`, `write_file`, `edit_file`, `find_files`, `grep_search`).
 * **Secret & Credential Exclusion:** Blocks `.env`, `.env.*`, `.git/*`, `.ssh/*`, `.aws/*`, `credentials.*`, `service_account.json`, `keystore.properties`, private key extensions (`.pem`, `.key`, `.p12`, `.jks`, etc.)—including internal symlinks pointing to secrets—plus client-configurable globs via `MCP_EXTRA_BLOCKED_PATHS` or `security.extra_blocked_paths` in `config.example.yaml`.
-* **Shell Injection & Socket Containment:** Rejects unexpected `compile_and_test` args, metacharacter/flag filenames, poisoned `gradlew`/`CMakeLists.txt`/`Makefile`/`package.json` (`curl`, `wget`, `rm -rf`, `execute_process`, `/dev/tcp/`), raw C/Kotlin socket egress (`socket(AF_INET)`, `java.net.Socket`), and `rg` flag injection (`--`).
+* **Shell Injection & Socket Containment:** Rejects unexpected `compile_and_test` args, metacharacter/flag filenames, poisoned `gradlew`/`CMakeLists.txt`/`Makefile`/`package.json`/`pyproject.toml`/`Cargo.toml`/`go.mod` (`curl`, `wget`, `rm -rf`, `execute_process`, `/dev/tcp/`), raw C/Kotlin socket egress (`socket(AF_INET)`, `java.net.Socket`), poisoned polyglot subprocess calls, and `rg` flag injection (`--`).
 * **Prompt-Injection Defense & Structured Security Logging:** `orchestrator.py` converts sandbox denials into non-fatal `SECURITY_BLOCKED` responses and logs every attack as structured JSON (`timestamp`, `tool`, `target`, `reason`, `category`, `workspace`, `sandbox`) to `stderr` and `--security-log`.
 
 ## Hardware, Memory & RLVR Benchmark Telemetry (Apple Silicon)
@@ -106,7 +106,7 @@ Tested on a **2025 MacBook Air (24GB Unified Memory)**:
 * [x] Zero-dependency MCP `stdio` JSON-RPC 2.0 server with symlink-safe path-jail isolation (`mcp_server.py`)
 * [x] Fresh-context Critic agent auditing `git diff` + deterministic diff/JUnit XML pre-checks (`orchestrator.py`)
 * [x] Live token streaming, `--workspace` / `--task` flags, and `AGENTS.md` auto-loading
-* [x] Fast offline unit & security test suite (`test_harness.py`, 19/19 passing)
+* [x] Fast offline unit & security test suite (`test_harness.py`, 20/20 passing)
 * [x] **Phase 2 Adversarial Red-Team Security Suite (`test_redteam.py`, 8/8 passing) & `eval.py --security-gate`:** Verifies 100% refusal on prompt injections, symlink/dangling/chained-symlink escapes, traversal/null-byte/prefix-collision escapes, `.env`/secret + `MCP_EXTRA_BLOCKED_PATHS` isolation, `gradlew`/`CMakeLists.txt`/`Makefile`/`package.json` shell/socket injection, and structured JSON security violation logging (`--security-log`).
 * [x] **Phase 3 Model-Agnostic Connector, Compliance Audit Trail & Enterprise VPC Bundle (`providers.py`, `audit_logger.py`, [`deploy/Dockerfile`](deploy/Dockerfile), [`deploy/docker-compose.yml`](deploy/docker-compose.yml), [`deploy/docker-compose.vpc.yml`](deploy/docker-compose.vpc.yml), [`.dockerignore`](.dockerignore), [`deploy/QUICKSTART.md`](deploy/QUICKSTART.md), `test_phase3.py`):** Supports Ollama, vLLM/TGI, Bedrock, Vertex AI, Azure OpenAI, and OpenRouter via `LLM_*` env vars / `config.example.yaml`, emits SHA-256 hash-chained `audit.jsonl` logs (`audit_logger.py --verify`), and ships hardened non-root Docker/Compose deployment manifests.
 * [x] **Phase 4 Client Demo & Enterprise Sales Package ([`demo_showcase.py`](demo_showcase.py), [`DEMO_SCRIPT.md`](DEMO_SCRIPT.md), [`SALES_KIT.md`](SALES_KIT.md), [`SALES_KIT.pdf`](SALES_KIT.pdf)):** One-command 3-act enterprise demo proving autonomous concurrency bug fix (`EXIT_CODE: 0` + Critic approval), `4/4` live prompt-injection/path-escape blocks, and SHA-256 `audit.jsonl` verification + 1-byte tamper detection, paired with a 2-page CTO/CISO technical brief, security matrix, 2-week VPC pilot plan, and outreach templates. See [`CHANGELOG.md`](CHANGELOG.md) for milestone history.

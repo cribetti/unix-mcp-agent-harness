@@ -11,7 +11,8 @@ from typing import Any
 
 SOURCE_EXTS = {
     ".kt", ".kts", ".java", ".c", ".cpp", ".cc", ".h", ".hpp",
-    ".xml", ".gradle", ".properties", ".md",
+    ".py", ".ts", ".tsx", ".js", ".jsx", ".go", ".rs",
+    ".xml", ".gradle", ".properties", ".yaml", ".yml", ".json", ".toml", ".md",
 }
 
 

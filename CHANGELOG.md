@@ -2,7 +2,10 @@
 
 All notable milestones for the air-gapped Coder + Critic MCP harness and RLVR pipeline are documented in this file.
 
-## [Phase 4] — 2026-12-02 — Custom Secret Denylist (`MCP_EXTRA_BLOCKED_PATHS`), `Makefile`/`package.json` Guard, `--export-diag` & Async Support Docs
+## [Phase 4] — 2026-12-02 — Polyglot Runner/Diff Support (Python, Node/TS, Go, Rust, Makefile), Custom Secret Denylist & Diagnostics
+- **Polyglot Tooling & Verification (`mcp_server.py`, `orchestrator.py`, `audit_packet.py`, `test_harness.py`, `test_redteam.py`):**
+  - Expanded `TEXT_EXTENSIONS`, `SOURCE_DIFF_EXTS`, `SOURCE_EXTS`, and `tool_git_diff()` to cover `.py`, `.ts`, `.tsx`, `.js`, `.jsx`, `.go`, `.rs`, `.yaml`, `.yml`, `Makefile`, `pyproject.toml`, `package.json`, `go.mod`, and `Cargo.toml`.
+  - Extended `build_test_command()` to auto-detect `Cargo.toml` (`cargo test`), `go.mod` (`go test ./...`), `package.json` (`npm test`), `pyproject.toml` / `pytest.ini` / `test_*.py` / `*_test.py` (`pytest` or `python3 -m unittest discover`), and `Makefile` (`make test`), while expanding `validate_compile_workspace()` across `pyproject.toml`/`Cargo.toml`/`go.mod` and polyglot subprocess calls (`test_harness.py` `20/20`, `35/35` combined).
 - **Configurable Custom Secret Denylist (`mcp_server.py`, `providers.py`, `config.example.yaml`, `orchestrator.py`):**
   - Added `MCP_EXTRA_BLOCKED_PATHS` (comma-separated globs, e.g. `kubeconfig,*.tfvars,firebase-adminsdk*.json`), `--extra-blocked-paths`, and `security.extra_blocked_paths` in `config.example.yaml` via `providers.load_runtime_config()` (with YAML list support in `_parse_simple_yaml()`), enforced across `is_sensitive_path()`, `find_files`, and `rg` exclusions in `grep_search`.
 - **Extended Build-Script Injection Guard (`mcp_server.py`, `test_redteam.py`):**

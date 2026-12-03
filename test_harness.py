@@ -1,6 +1,7 @@
 import json
 import os
 import py_compile
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -583,6 +584,81 @@ class TestHarness(unittest.TestCase):
             link_fail = maintenance_check.verify_markdown_links(td, rel_docs=("unix-mcp-agent-harness/README.md",))
             self.assertFalse(link_fail["ok"])
             self.assertEqual(len(link_fail["broken"]), 1)
+
+    def test_polyglot_runners_git_diff_and_execution(self):
+        # 1. Verify build_test_command() auto-detection across Cargo, Go, npm, Python, and Makefile
+        cases = [
+            ("Cargo.toml", "[package]\nname='demo'\nversion='0.1.0'\n", "cargo test", "rust:1.83", 120),
+            ("go.mod", "module example.com/demo\ngo 1.23\n", "go test ./...", "golang:1.23", 90),
+            ("package.json", '{"name": "demo", "scripts": {"test": "node -e \\"process.exit(0)\\""}}\n', "npm test", "node:22", 90),
+            ("pyproject.toml", "[project]\nname='demo'\nversion='0.1.0'\n", "pytest", "python:3.12", 60),
+            ("test_sample.py", "import unittest\nclass T(unittest.TestCase):\n    def test_ok(self): self.assertTrue(True)\n", "pytest", "python:3.12", 60),
+            ("Makefile", "test:\n\t@echo MAKE_OK\n", "make test", "gcc:14", 60),
+        ]
+        for fname, content, expected_cmd, expected_img, expected_timeout in cases:
+            with tempfile.TemporaryDirectory() as td:
+                with open(os.path.join(td, fname), "w", encoding="utf-8") as f:
+                    f.write(content)
+                host_cmd, host_timeout = mcp_server.build_test_command(td, sandbox="host")
+                docker_cmd, docker_timeout = mcp_server.build_test_command(td, sandbox="docker")
+                self.assertEqual(host_timeout, expected_timeout)
+                self.assertEqual(docker_timeout, expected_timeout)
+                self.assertIn(expected_cmd, host_cmd[-1])
+                self.assertIn(expected_img, docker_cmd)
+
+        # 2. Verify live compile_and_test + git_diff across Python, Makefile, and (when installed) npm/go/cargo
+        with tempfile.TemporaryDirectory() as td:
+            subprocess.run(
+                "git init -q && git config user.email 't@local' && git config user.name 'T' && git commit --allow-empty -m 'init' -q",
+                shell=True,
+                cwd=td,
+                check=True,
+            )
+            with open(os.path.join(td, "calc.py"), "w", encoding="utf-8") as f:
+                f.write("def add(a, b):\n    return a + b\n")
+            with open(os.path.join(td, "test_calc.py"), "w", encoding="utf-8") as f:
+                f.write("import unittest\nfrom calc import add\nclass TestCalc(unittest.TestCase):\n    def test_add(self): self.assertEqual(add(2, 3), 5)\n")
+            for extra_name, extra_body in (
+                ("app.ts", "export const x: number = 1;\n"),
+                ("main.go", "package main\nfunc main() {}\n"),
+                ("lib.rs", "pub fn add(a: i32, b: i32) -> i32 { a + b }\n"),
+            ):
+                with open(os.path.join(td, extra_name), "w", encoding="utf-8") as f:
+                    f.write(extra_body)
+
+            mcp = orchestrator.MCPClient(MCP_SERVER, workspace=td)
+            try:
+                out = mcp.call_tool("compile_and_test", {})
+                self.assertIn("EXIT_CODE: 0", out)
+                diff = mcp.call_tool("git_diff", {})
+                for tracked in ("calc.py", "test_calc.py", "app.ts", "main.go", "lib.rs"):
+                    self.assertIn(tracked, diff)
+                self.assertIsNone(orchestrator.validate_critic_artifacts("Fix `calc.py`", diff, out))
+            finally:
+                mcp.close()
+
+        with tempfile.TemporaryDirectory() as td:
+            with open(os.path.join(td, "Makefile"), "w", encoding="utf-8") as f:
+                f.write("test:\n\t@echo MAKE_PASS\n")
+            mcp = orchestrator.MCPClient(MCP_SERVER, workspace=td)
+            try:
+                out = mcp.call_tool("compile_and_test", {})
+                self.assertIn("EXIT_CODE: 0", out)
+                self.assertIn("MAKE_PASS", out)
+            finally:
+                mcp.close()
+
+        if shutil.which("npm"):
+            with tempfile.TemporaryDirectory() as td:
+                with open(os.path.join(td, "package.json"), "w", encoding="utf-8") as f:
+                    f.write('{"name": "smoke", "scripts": {"test": "node -e \\"const a=require(\'assert\'); a.strictEqual(2+2,4); console.log(\'NODE_OK\')\\""}}\n')
+                mcp = orchestrator.MCPClient(MCP_SERVER, workspace=td)
+                try:
+                    out = mcp.call_tool("compile_and_test", {})
+                    self.assertIn("EXIT_CODE: 0", out)
+                    self.assertIn("NODE_OK", out)
+                finally:
+                    mcp.close()
 
 
 if __name__ == "__main__":
