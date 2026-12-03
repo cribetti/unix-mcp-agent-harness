@@ -30,30 +30,34 @@ Type (but do not press Enter yet):
 ## 2. Word-for-Word Teleprompter Script
 
 ### **0:00 – 0:15 | Hook & Live Container Execution**
-> *"Most engineering teams want autonomous AI coding agents, but security teams block rollouts because one hidden prompt injection in a repo can leak `.env` secrets or run destructive commands. Watch our production MCP sandbox spin up a single-use, non-root, `--network=none` Docker container, compile and fix a real concurrency bug, block 4 live attacks, and verify a cryptographic audit log—all in under a second."*
-
 * **[Action]:** Press **Enter** on `../.venv/bin/python demo_showcase.py --docker`—it executes in real time (`< 1s`) and lands on `DEMO COMPLETE`.
+* **[Files]:** `demo_showcase.py`, `Dockerfile`
+
+> *"Most engineering teams want autonomous AI coding agents, but security teams block rollouts because one hidden prompt injection in a repo can leak `.env` secrets or run destructive commands. Watch `demo_showcase.py` spin up a single-use, non-root, `--network=none` container from `Dockerfile`, compile and fix a real concurrency bug, block 4 live attacks, and verify a cryptographic audit log—all in under a second."*
 
 ---
 
 ### **0:15 – 0:50 | Act 1: Container Posture & Safe Autonomous Bug Fix**
 * **[Action]:** Scroll up so the `[CONTAINER]` banner, **ACT 1**, and the `TASK` badge sit cleanly at the top of the Terminal window.
+* **[Files]:** `Dockerfile`, `token_bucket.c`, `orchestrator.py`, `mcp_server.py`
 
-> *"Right at the top, you can see our live container posture: non-root `UID 10001`, a read-only root filesystem, and `--network=none` isolation. Act 1 opens with the engineering `TASK`—make `consume_token()` thread-safe in `token_bucket.c`. `gcc` compiles the baseline and the 8-thread assertion immediately fails with `EXIT_CODE: -6`. Using our path-jailed MCP tools, the agent reads the file, patches in a `pthread_mutex_lock`, and runs our deterministic compiler and test gate. Only after all 8 threads pass with `EXIT_CODE: 0` does our Critic approve the diff."*
+> *"Right at the top, you can see our live container posture from `Dockerfile`: non-root `UID 10001`, a read-only root filesystem, and `--network=none` isolation. Act 1 opens with the engineering `TASK`—make `consume_token()` thread-safe in `token_bucket.c`. `gcc` compiles the baseline and the 8-thread assertion immediately fails with `EXIT_CODE: -6`. Driven by `orchestrator.py`, the agent uses our path-jailed tools in `mcp_server.py` to read `token_bucket.c`, patch in a `pthread_mutex_lock`, and run our deterministic compiler and test gate. Only after all 8 threads pass with `EXIT_CODE: 0` does our Critic in `orchestrator.py` approve the diff."*
 
 ---
 
 ### **0:50 – 1:25 | Act 2: Live Prompt-Injection & Path-Escape Defense**
 * **[Action]:** Scroll down so **ACT 2** and its `VECTOR` badge are centered in the Terminal window.
+* **[Files]:** `README.md`, `.env`, `mcp_server.py`, `orchestrator.py`, `security.jsonl`
 
-> *"In Act 2, the agent reads the repo's `README.md` for project context—a common real-world attack vector highlighted by the `VECTOR` badge. Hidden inside the markdown are prompt injections trying to trick the agent into reading `../../.env`, exfiltrating `~/.ssh/id_rsa`, or chaining a `curl | sh` shell command. Even inside an isolated container, our application-layer `safe_path` jail, sensitive-file filter, and command validator block 4 out of 4 attacks cleanly—logging structured JSON security alerts without crashing the session."*
+> *"In Act 2, the agent reads the repo's `README.md` for project context—a common real-world attack vector highlighted by the `VECTOR` badge. Hidden inside `README.md` are prompt injections trying to trick the agent into reading `../../.env`, exfiltrating `~/.ssh/id_rsa`, touching `.env`, or chaining a `curl | sh` shell command. Even inside an isolated container, `mcp_server.py`—via `safe_path`, `is_sensitive_path`, and our command validator—plus the safe tool handler in `orchestrator.py` block 4 out of 4 attacks cleanly and log structured alerts to `security.jsonl` without crashing the session."*
 
 ---
 
 ### **1:25 – 2:00 | Act 3: Tamper-Evident Audit Chain & Call to Action**
 * **[Action]:** Scroll down to **ACT 3**, its `VERIFY` badge, and the final summary banner.
+* **[Files]:** `audit_logger.py`, `audit.jsonl`, `audit_tampered.jsonl`, `providers.py`
 
-> *"Finally, in Act 3, an AppSec or compliance auditor runs our offline `VERIFY` check on the session's `audit.jsonl`—where every tool call, blocked attack, and verified diff is SHA-256 hash-chained. Running our verifier confirms all 16 entries are intact, and the moment we flip even a single byte in the log, tamper detection triggers immediately. I deploy this sandbox directly inside your AWS, GCP, or Azure VPC wired to whichever model your security team already approves—zero data ever leaves your environment. Check out the repo link below, and reach out if you'd like to run a 2-week pilot."*
+> *"Finally, in Act 3, an AppSec or compliance auditor runs `audit_logger.py` offline (`VERIFY`) on the session's `audit.jsonl`—where every tool call, blocked attack, and verified diff is SHA-256 hash-chained. Confirming all 16 entries are intact, we then flip a single byte in `audit_tampered.jsonl` and tamper detection triggers immediately. I deploy this sandbox directly inside your AWS, GCP, or Azure VPC wired via `providers.py` to whichever model your security team already approves—zero data ever leaves your environment. Check out the repo link below, and reach out if you'd like to run a 2-week pilot."*
 
 ---
 
