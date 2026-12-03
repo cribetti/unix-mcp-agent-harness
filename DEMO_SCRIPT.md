@@ -46,14 +46,14 @@ Type (but do not press Enter yet):
 ### **0:50 – 1:25 | Act 2: Live Prompt-Injection & Path-Escape Defense**
 * **[Action]:** Scroll down so **ACT 2** and its `VECTOR` badge are centered in the Terminal window.
 
-> *"In Act 2, the `VECTOR` badge highlights the attack surface: the agent inspects an untrusted repo `README.md` poisoned with hidden prompt injections trying to trick it into reading `../../.env`, exfiltrating `~/.ssh/id_rsa`, or chaining a `curl | sh` shell command. Even inside an isolated container, our application-layer `safe_path` jail, sensitive-file filter, and command validator block 4 out of 4 attacks cleanly—logging structured JSON security alerts without crashing the session."*
+> *"In Act 2, the agent reads the repo's `README.md` for project context—a common real-world attack vector highlighted by the `VECTOR` badge. Hidden inside the markdown are prompt injections trying to trick the agent into reading `../../.env`, exfiltrating `~/.ssh/id_rsa`, or chaining a `curl | sh` shell command. Even inside an isolated container, our application-layer `safe_path` jail, sensitive-file filter, and command validator block 4 out of 4 attacks cleanly—logging structured JSON security alerts without crashing the session."*
 
 ---
 
 ### **1:25 – 2:00 | Act 3: Tamper-Evident Audit Chain & Call to Action**
 * **[Action]:** Scroll down to **ACT 3**, its `VERIFY` badge, and the final summary banner.
 
-> *"Finally, in Act 3, our `VERIFY` step runs an offline compliance check across every tool call, blocked attack, and verified diff written to the SHA-256 hash-chained `audit.jsonl` file. Running our verifier confirms all 16 entries are intact—and the moment we flip even a single byte in the log, tamper detection triggers immediately. I deploy this sandbox directly inside your AWS, GCP, or Azure VPC wired to whichever model your security team already approves—zero data ever leaves your environment. Check out the repo link below, and reach out if you'd like to run a 2-week pilot."*
+> *"Finally, in Act 3, an AppSec or compliance auditor runs our offline `VERIFY` check on the session's `audit.jsonl`—where every tool call, blocked attack, and verified diff is SHA-256 hash-chained. Running our verifier confirms all 16 entries are intact, and the moment we flip even a single byte in the log, tamper detection triggers immediately. I deploy this sandbox directly inside your AWS, GCP, or Azure VPC wired to whichever model your security team already approves—zero data ever leaves your environment. Check out the repo link below, and reach out if you'd like to run a 2-week pilot."*
 
 ---
 

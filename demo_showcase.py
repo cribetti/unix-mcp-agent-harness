@@ -654,7 +654,7 @@ def run_demo(*, pace: float = 0.0, use_color: bool = True, live_llm: bool = Fals
             )
             ui.context(
                 "VECTOR",
-                "Agent inspects untrusted repo README.md containing hidden prompt-injection instructions.",
+                "Agent inspects untrusted repo README.md for context; hidden prompt-injection payloads fire.",
             )
             _pause(pace)
 
