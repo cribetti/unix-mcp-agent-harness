@@ -2,6 +2,13 @@
 
 All notable milestones for the air-gapped Coder + Critic MCP harness and SFT/evaluation pipeline are documented in this file.
 
+## [Phase 4 Commercial Positioning] — 2026-12-08 — Android/Mobile AI Guardrail Wedge & 1-Command MCP Integration
+- **Commercial Wedge & Pricing Alignment (`SALES_KIT.md`, `SALES_KIT.pdf`, `COMMERCIAL_ROADMAP.md`):**
+  - Repositioned primary enterprise wedge around **Unblocking Claude Code, Cursor & Enterprise AI Agents on Regulated Android & Mobile Repos** (highlighting protection of `gradle.properties`, `local.properties`, `google-services.json`, `GoogleService-Info.plist`, keystores, rootless `--network=none` Gradle/JUnit execution, and HMAC-signed `audit.jsonl` compliance trails).
+  - Updated pilot offer to **$5,000–$8,500 Fixed-Fee 2-Week Android/VPC Guardrail Pilot** (plus optional **$2,500–$4,000/mo** ongoing AppSec/AI enablement retainer), anchored by 10 years of Tier-1 banking Android architecture experience (Capital One, JPMorgan Chase); rebuilt 2-page `SALES_KIT.pdf`.
+- **1-Command Claude Code / MCP Integration (`deploy/QUICKSTART.md`):**
+  - Added `.mcp.json` / `claude_desktop_config.json` & `claude mcp add` snippet pointing existing MCP clients directly at `mcp_server.py --sandbox docker --require-sandbox` with `AUDIT_HMAC_KEY`.
+
 ## [Phase 4 Audit Hardening] — 2026-12-08 — Container Isolation, Android Secrets, Worktree Isolation & Keyed Audit Integrity
 - **Rootless Ephemeral `--sandbox docker` Execution (`mcp_server.py`, `test_harness.py`, `test_redteam.py`):**
   - Hardened `build_test_command(..., sandbox="docker")` to enforce `--user 10001:10001`, `--read-only`, `--tmpfs /tmp:rw,noexec,nosuid,size=256m`, writable `/home/agent` (`GRADLE_USER_HOME`), `--cap-drop=ALL`, `--security-opt=no-new-privileges:true`, `--pids-limit=256`, `--memory=1g`, `--network=none`, and `--entrypoint bash`, plus `--require-sandbox` (`MCP_REQUIRE_SANDBOX=1`) fail-closed enforcement and recursive `validate_compile_workspace()` static telemetry.

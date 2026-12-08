@@ -42,6 +42,38 @@ docker run --rm --user 10001:10001 --read-only --network=none --cap-drop=ALL --s
 
 Expected output: every path-traversal, symlink-escape, `.env`/secret-isolation, command-injection, provider-routing, and audit-chain integrity test passes with `OK` under `network_mode: none`.
 
+### 1-Command Claude Code / MCP Client Integration (Product 1)
+To use `mcp_server.py` directly inside **Claude Code**, **Cursor**, or **Claude Desktop** with strict path jails, Android secret exclusions, HMAC audit logging, and fail-closed `--network=none` builds, add `.mcp.json` (or `claude_desktop_config.json`) in your target repo:
+
+```bash
+claude mcp add --scope project unix-sandbox-mcp -- \
+  /abs/path/to/.venv/bin/python /abs/path/to/unix-mcp-agent-harness/mcp_server.py \
+  --workspace . --sandbox docker --require-sandbox \
+  --audit-log ./logs/audit.jsonl --security-log ./logs/security.jsonl
+```
+
+Or copy directly into `.mcp.json` / `claude_desktop_config.json`:
+```json
+{
+  "mcpServers": {
+    "unix-sandbox-mcp": {
+      "command": "/abs/path/to/.venv/bin/python",
+      "args": [
+        "/abs/path/to/unix-mcp-agent-harness/mcp_server.py",
+        "--workspace", ".",
+        "--sandbox", "docker",
+        "--require-sandbox",
+        "--audit-log", "./logs/audit.jsonl",
+        "--security-log", "./logs/security.jsonl"
+      ],
+      "env": {
+        "AUDIT_HMAC_KEY": "replace-with-32-byte-secret"
+      }
+    }
+  }
+}
+```
+
 ---
 
 ## 3. Configure Your LLM Provider (Zero Code Changes)

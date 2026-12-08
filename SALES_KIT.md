@@ -1,23 +1,22 @@
 # Enterprise Technical Brief & Pilot Sales Kit
-**`unix-mcp-agent-harness` — Audit-Grade, Container-Isolated Autonomous Engineering Sandbox**
+**`unix-mcp-agent-harness` — Unblock Claude Code, Cursor & Enterprise AI Agents on Regulated Android & Mobile Repos**
 
 ---
 
 ## 1. The Challenge & Container-Isolated Solution
 
 ### The Enterprise Challenge
-Engineering leaders want autonomous AI agents to triage bugs, fix concurrency issues, and accelerate Kotlin/Android, NDK/C++, Python, TypeScript/Node, Go, and Rust maintenance—but CISOs and AppSec teams block permissive coding agents for four reasons:
-1. **Unrestricted Host Shell Access:** Handing an agent raw host `bash` turns any poisoned build script or code path into arbitrary host execution.
-2. **Untrusted Repo Secret Exposure:** A poisoned `README.md` or injected tool call can try to read `.env`, `gradle.properties`, `local.properties`, `google-services.json`, `~/.ssh/id_rsa`, or signing keystores.
-3. **Cloud Code Egress:** Regulated banking, mobile fintech, and defense teams cannot ship proprietary source code to external SaaS endpoints.
-4. **No Cryptographic Compliance Trail:** Self-reported agent claims fail deterministic CI gates and post-incident AppSec audits.
+Fintech, banking, and health-tech engineering leaders want to adopt **Claude Code, Cursor, Windsurf, or internal Bedrock/Vertex coding agents** across Android, Kotlin/NDK, and backend repos—but CISOs and AppSec teams block rollouts for four reasons:
+1. **Unrestricted Host Shell Access:** Handing an agent raw host `bash` turns any poisoned Gradle script or dependency into arbitrary host code execution.
+2. **Android & Repo Secret Exposure:** Injected payloads or curious agents can read `gradle.properties`, `local.properties`, `google-services.json`, `GoogleService-Info.plist`, `.env`, `~/.ssh/id_rsa`, or signing keystores.
+3. **Cloud Code Egress:** Regulated mobile banking and health-tech teams require VPC-contained inference and network-isolated builds.
+4. **No Compliance Trail:** "The agent said tests passed" fails deterministic CI gates, JUnit verification, and SOC2/PCI post-incident AppSec audits.
 
-### The Container-Isolated VPC Solution
-`unix-mcp-agent-harness` replaces unconstrained host shells with **protocol-enforced MCP tool boundaries + ephemeral rootless `--network=none` container execution** inside your corporate VPC or on-prem build node:
-* **Strict MCP `stdio` Tool Boundary & Rootless Build Sandbox (`mcp_server.py`):** File tools execute over JSON-RPC 2.0 `stdin`/`stdout` with canonical symlink-safe path jails (`safe_path()`), secret exclusions (`is_sensitive_path()`, Android keystores/`gradle.properties`/`local.properties`), and `--sandbox docker` running `compile_and_test` inside an ephemeral UID `10001`, `--read-only`, `cap_drop: [ALL]`, `--network=none` container.
-* **Dual-Agent Coder + Fresh-Context Critic (`orchestrator.py`):** Patches only pass when deterministic build/test execution returns `EXIT_CODE: 0` (`compile_and_test`), an independent Critic verifies `git diff`, and `--worktree` isolates changes into a verified `.patch` artifact.
-* **Model Sovereignty (`providers.py`):** Route inference to air-gapped Ollama, self-hosted vLLM/TGI, or your VPC's AWS Bedrock, GCP Vertex AI, Azure OpenAI, or OpenRouter endpoint via environment variables—zero code changes.
-* **Keyed Compliance Auditability (`audit_logger.py`):** Every session emits a locked, SHA-256 (or HMAC-SHA256 with `AUDIT_HMAC_KEY`) hash-chained `audit.jsonl` verified offline via `audit_logger.py --verify`.
+### The Zero-Trust Guardrail Solution
+`unix-mcp-agent-harness` puts **protocol-enforced MCP tool boundaries + ephemeral rootless `--network=none` Gradle/build containers** in front of your existing coding agents—led by an architect with **10 years of Tier-1 banking Android experience (Capital One, JPMorgan Chase)**:
+* **Hardened MCP `stdio` Server (`mcp_server.py` — Primary Wedge):** Drops into Claude Code, Cursor, Windsurf, or internal agents via `.mcp.json`. Enforces canonical `safe_path()` jails, Android secret exclusions (`gradle.properties`, `local.properties`, `google-services.json`, `GoogleService-Info.plist`, keystores), and `--sandbox docker --require-sandbox` (`UID 10001`, `--read-only`, `cap_drop: [ALL]`, `--network=none`).
+* **Deterministic Verification & `--worktree` Patching (`orchestrator.py`):** Patches never land in place unverified; `compile_and_test` enforces `EXIT_CODE: 0` + Gradle JUnit XML checks (`--worktree` outputs clean `.patch` artifacts).
+* **Model Sovereignty & Keyed Audit Trail (`providers.py`, `audit_logger.py`):** Routes Bedrock, Vertex, Azure, vLLM, or Ollama with key redaction, logging locked SHA-256 / HMAC-SHA256 (`AUDIT_HMAC_KEY`) chains verified offline via `audit_logger.py --verify`.
 
 ---
 
@@ -52,53 +51,50 @@ Engineering leaders want autonomous AI agents to triage bugs, fix concurrency is
 
 ---
 
-## 4. Two-Week Fixed-Fee VPC Sandbox Pilot
+## 4. Two-Week Fixed-Fee Android/VPC Guardrail Pilot (**$5,000–$8,500**)
 
-Designed for engineering and AppSec teams who want production-grade proof inside their own environment in 10 business days—without long procurement cycles or cloud data exposure.
+Sized for discretionary VP Engineering / AppSec budgets so regulated mobile and systems teams unblock **Claude Code, Cursor, or VPC Bedrock/Vertex agents** in 10 business days—backed by **10 years of Tier-1 banking Android architecture experience (Capital One, JPMorgan Chase)**. Optional **$2,500–$4,000/mo** ongoing AppSec & AI enablement retainer post-pilot.
 
 ### Delivery Schedule
-* **Days 1–3 — VPC Deployment & Model Wiring**
-  * Deploy hardened `deploy/Dockerfile` and `deploy/docker-compose.yml` (`network_mode: none` / `docker-compose.vpc.yml`) onto your AWS, GCP, Azure VPC, or on-prem GPU node.
-  * Wire `providers.py` to your SecOps-approved inference endpoint (local Ollama / vLLM or internal Bedrock / Vertex / Azure gateway) and verify API-key redaction and zero unintended egress.
-* **Days 4–7 — Repo & Test-Gate Integration**
-  * Mount 1–2 pilot repositories (Kotlin/Android Gradle, C/C++ CMake, Python, TypeScript/Node, Go, Rust, or Makefile), starting in read-only audit mode (`:ro`) before enabling isolated branch patching (`:rw`).
-  * Configure `AGENTS.md` architecture rules and deterministic `compile_and_test` + JUnit/CTest Critic gates across representative backlog bugs and security fixes.
-* **Days 8–10 — Red-Team Audit & Handoff**
-  * Run `test_redteam.py`, `test_phase3.py`, and live repo prompt-injection drills against your VPC deployment.
-  * Deliver verified `audit.jsonl` compliance artifacts (`audit_logger.py --verify`), baseline vs. pilot metrics, and SecOps/DevOps runbooks (`deploy/QUICKSTART.md`).
-* **Business-Hours Async Support (`Mon–Fri, 9 AM–6 PM ET`):** Teams export sanitized diagnostics offline via `audit_logger.py --export-diag` (or share `audit.jsonl` + `security.jsonl`) for rapid async turnaround—zero live VPC access or on-call pager required.
+* **Days 1–3 — MCP Guardrail & Container Hardening**
+  * Deploy `mcp_server.py --require-sandbox` (`--network=none`, `UID 10001`, `--read-only`) + `.mcp.json` / VPC runner (`deploy/QUICKSTART.md`) wired to Claude Code, Cursor, or your approved Bedrock / Vertex / Azure / vLLM endpoint.
+  * Lock down Android & cloud secret policies (`gradle.properties`, `local.properties`, `google-services.json`, `GoogleService-Info.plist`, keystores, `MCP_EXTRA_BLOCKED_PATHS`) and enable `AUDIT_HMAC_KEY` signing.
+* **Days 4–7 — Android/Gradle & Repo Gate Integration**
+  * Mount 1–2 pilot repos (`--worktree` read-safe isolation -> `.patch` artifacts), enforcing Gradle JUnit XML / CTest deterministic verification and `AGENTS.md` architecture rules.
+* **Days 8–10 — Red-Team Audit & AppSec Handoff**
+  * Execute `test_redteam.py` + `test_phase3.py`, deliver HMAC-verified `audit.jsonl` compliance proof (`audit_logger.py --verify`), and hand off SecOps/DevOps runbooks.
+* **Business-Hours Async Support (`Mon–Fri, 9 AM–6 PM ET`):** Sanitized offline diagnostics via `audit_logger.py --export-diag`—zero live VPC access or on-call pager required.
 
 ---
 
 ## 5. Ready-to-Send Outreach Templates
 
-### Template A — Cold Email (CTO / VP Engineering / Head of Platform)
-> **Subject:** Air-gapped AI coding sandbox inside your VPC (2-min demo + audit trail)
+### Template A — Cold Email (VP Engineering / Head of Mobile / AppSec Lead)
+> **Subject:** Unblocking Claude Code / Cursor on Android repos safely (2-min proof)
 >
 > Hi [First Name],
 >
-> Most engineering teams want autonomous AI bug-triage, but AppSec blocks rollout because one hidden prompt injection in a repo can exfiltrate `.env` secrets or trigger arbitrary shell commands.
+> Mobile engineering teams at regulated fintech and health-tech companies want to use **Claude Code, Cursor, or Bedrock/Vertex coding agents**, but AppSec blocks rollouts because one untrusted file or permissive bash tool risks exposing `gradle.properties`, `google-services.json`, signing keystores, or `.env` secrets.
 >
-> I built **`unix-mcp-agent-harness`**—an audit-grade, zero-framework MCP execution sandbox that deploys inside your AWS, GCP, or Azure VPC (or on-prem GPU node) wired strictly to the LLM your security team already approves:
-> - **Hard Containment:** Path-jailed JSON-RPC tools (`safe_path()`), secret-file exclusion (including Android `gradle.properties` / `local.properties` / `google-services.json`), and ephemeral rootless `--network=none` build containers (`--sandbox docker`).
-> - **Deterministic Critic Gate:** Patches run inside an isolated `--worktree` and only pass when `compile_and_test` exits `0` and an independent Critic verifies the `git diff`.
-> - **Keyed Tamper-Evident Audit:** Every tool call, blocked request, token count, and diff hash is written to a SHA-256 / HMAC-SHA256 hash-chained `audit.jsonl` (`audit_logger.py --verify`).
+> Drawing on **10 years of Tier-1 banking Android architecture (Capital One, JPMorgan Chase)**, I built **`unix-mcp-agent-harness`**—a drop-in Zero-Trust MCP Guardrail Kit that lets your devs keep using Claude Code / Cursor / VPC models safely:
+> - **Android Secret & Path Jail:** Canonical `safe_path()` isolation blocking `gradle.properties`, `local.properties`, `google-services.json`, `GoogleService-Info.plist`, and `.keystore` files across all tools.
+> - **Rootless `--network=none` Gradle/C++ Execution:** `compile_and_test` runs inside ephemeral `UID 10001`, `--read-only`, `cap_drop=ALL` containers (with `--worktree` `.patch` isolation).
+> - **HMAC-Signed Audit Trail:** Every tool call, blocked request, and verified diff hash logs to a tamper-evident `audit.jsonl` (`audit_logger.py --verify`).
 >
-> Here is a 2-minute run fixing an 8-thread C race condition, proving MCP tool-boundary blocks on 4 injected payloads, and catching 1-byte log tampering: **[Link to 2-Min Demo Video]**
+> Here is a 2-minute technical walkthrough (C concurrency fix, 4 blocked injections, 1-byte tamper catch): **[Link to 2-Min Demo Video]**
 >
-> Repo & architecture brief: **[GitHub Repo Link]**
+> Code & MCP config: **[GitHub Repo Link]**
 >
-> Open to a 15-minute technical walkthrough this week to see if a 2-week fixed-fee VPC pilot makes sense for [Company]?
+> Open to a 15-minute call this week to see if a **$5k–$8.5k 2-week Android/VPC guardrail pilot** would help unblock AI tooling for your mobile team?
 >
 > Best,  
 > Chris
 
-### Template B — LinkedIn DM (CTO / VP Engineering / AppSec Lead)
-> Hi [First Name] — saw your work leading engineering at [Company]. Quick share: we built an audit-grade, container-isolated MCP coding sandbox (`unix-mcp-agent-harness`) designed for regulated Android/mobile and systems teams that can't risk host shell exposure or cloud code egress.
+### Template B — LinkedIn DM (VP Mobile / CTO / AppSec)
+> Hi [First Name] — after 10 yrs building Tier-1 banking Android apps (Capital One, JPMorgan Chase), I saw the exact same bottleneck everywhere: devs want Claude Code / Cursor, and AppSec blocks it over keystore/`gradle.properties`/shell risk.
 >
-> It separates VPC/Ollama model inference from ephemeral rootless `--network=none` build containers (`--sandbox docker`), isolates edits via `--worktree`, gates every fix with a deterministic compiler + Critic check, and outputs a SHA-256 / HMAC-SHA256 `audit.jsonl`.
+> I built an open-architecture Zero-Trust Android MCP Guardrail Kit (`unix-mcp-agent-harness`): drops into Claude Code/Cursor, blocks `gradle.properties`/`google-services.json`/keystores, runs builds inside rootless `--network=none` containers, and outputs HMAC-signed `audit.jsonl` logs.
 >
-> 2-min demo (race fix + MCP jail enforcement + tamper check): **[Link to 2-Min Demo Video]**  
-> Code: **[GitHub Repo Link]**
+> 2-min demo: **[Link to 2-Min Demo Video]** | Repo: **[GitHub Repo Link]**
 >
-> Happy to share our 1-page VPC pilot brief if your team is evaluating verifiable autonomous triage this quarter.
+> Happy to share our 2-page brief on running a $5k–$8.5k 2-week VPC pilot if unblocking Android AI coding is on your Q1 AppSec roadmap.
