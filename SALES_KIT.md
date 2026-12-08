@@ -1,41 +1,41 @@
 # Enterprise Technical Brief & Pilot Sales Kit
-**`unix-mcp-agent-harness` — Zero-Trust, Air-Gapped Autonomous Engineering Sandbox**
+**`unix-mcp-agent-harness` — Audit-Grade, Container-Isolated Autonomous Engineering Sandbox**
 
 ---
 
-## 1. The Challenge & Zero-Trust VPC Solution
+## 1. The Challenge & Container-Isolated Solution
 
 ### The Enterprise Challenge
-Engineering leaders want autonomous AI agents to triage bugs, patch concurrency flaws, and accelerate Kotlin/Android, C/C++, Python, TypeScript/Node, Go, and Rust maintenance—but CISOs and AppSec teams rightly block mainstream coding agents for four reasons:
-1. **Unrestricted Shell Access:** Handing an LLM raw `bash` turns any repo file or dependency comment into remote code execution.
-2. **Prompt-Injection Secret Exfiltration:** A single poisoned `README.md` or PR comment can trick a permissive agent into reading `.env`, `~/.ssh/id_rsa`, cloud credentials, or keystores.
-3. **Cloud Data Egress:** Regulated banking, fintech, and enterprise teams cannot ship proprietary source code or telemetry to external third-party SaaS endpoints.
-4. **No Compliance Trail:** "Trust me, the agent said tests passed" fails deterministic CI gates and post-incident security audits.
+Engineering leaders want autonomous AI agents to triage bugs, fix concurrency issues, and accelerate Kotlin/Android, NDK/C++, Python, TypeScript/Node, Go, and Rust maintenance—but CISOs and AppSec teams block permissive coding agents for four reasons:
+1. **Unrestricted Host Shell Access:** Handing an agent raw host `bash` turns any poisoned build script or code path into arbitrary host execution.
+2. **Untrusted Repo Secret Exposure:** A poisoned `README.md` or injected tool call can try to read `.env`, `gradle.properties`, `local.properties`, `google-services.json`, `~/.ssh/id_rsa`, or signing keystores.
+3. **Cloud Code Egress:** Regulated banking, mobile fintech, and defense teams cannot ship proprietary source code to external SaaS endpoints.
+4. **No Cryptographic Compliance Trail:** Self-reported agent claims fail deterministic CI gates and post-incident AppSec audits.
 
-### The Zero-Trust VPC Solution
-`unix-mcp-agent-harness` replaces permissive shell wrappers with a **zero-framework, least-privilege execution sandbox** deployed directly inside your corporate VPC or air-gapped build node:
-* **Strict MCP `stdio` Tool Boundary (`mcp_server.py`):** All file reads, surgical edits, builds, and diffs execute over JSON-RPC 2.0 `stdin`/`stdout` with canonical symlink-safe path jails (`safe_path()`), secret isolation (`is_sensitive_path()`), and zero arbitrary shell access.
-* **Dual-Agent Coder + Fresh-Context Critic (`orchestrator.py`):** No patch succeeds until deterministic build/test execution returns `EXIT_CODE: 0` (`compile_and_test`) and an independent Critic agent—with a clean context window—verifies the `git diff` against the spec.
-* **Model Sovereignty (`providers.py`):** Switch seamlessly across air-gapped local Ollama (`qwen2.5-coder:7b`, `qwen3:14b`, RLVR-tuned `custom-qwen`), self-hosted vLLM/TGI, or your VPC's AWS Bedrock, GCP Vertex AI, Azure OpenAI, or OpenRouter endpoint via environment variables—zero code changes.
-* **Cryptographic Auditability (`audit_logger.py`):** Every session emits an append-only, SHA-256 hash-chained `audit.jsonl` log (`prev_hash -> entry_hash`) verifiable offline via `audit_logger.py --verify`.
+### The Container-Isolated VPC Solution
+`unix-mcp-agent-harness` replaces unconstrained host shells with **protocol-enforced MCP tool boundaries + ephemeral rootless `--network=none` container execution** inside your corporate VPC or on-prem build node:
+* **Strict MCP `stdio` Tool Boundary & Rootless Build Sandbox (`mcp_server.py`):** File tools execute over JSON-RPC 2.0 `stdin`/`stdout` with canonical symlink-safe path jails (`safe_path()`), secret exclusions (`is_sensitive_path()`, Android keystores/`gradle.properties`/`local.properties`), and `--sandbox docker` running `compile_and_test` inside an ephemeral UID `10001`, `--read-only`, `cap_drop: [ALL]`, `--network=none` container.
+* **Dual-Agent Coder + Fresh-Context Critic (`orchestrator.py`):** Patches only pass when deterministic build/test execution returns `EXIT_CODE: 0` (`compile_and_test`), an independent Critic verifies `git diff`, and `--worktree` isolates changes into a verified `.patch` artifact.
+* **Model Sovereignty (`providers.py`):** Route inference to air-gapped Ollama, self-hosted vLLM/TGI, or your VPC's AWS Bedrock, GCP Vertex AI, Azure OpenAI, or OpenRouter endpoint via environment variables—zero code changes.
+* **Keyed Compliance Auditability (`audit_logger.py`):** Every session emits a locked, SHA-256 (or HMAC-SHA256 with `AUDIT_HMAC_KEY`) hash-chained `audit.jsonl` verified offline via `audit_logger.py --verify`.
 
 ---
 
 ## 2. Modular Product Options
 
-`unix-mcp-agent-harness` is structured into two cleanly decoupled layers so security and platform teams can adopt protocol-level containment immediately or deploy the full autonomous worker:
+`unix-mcp-agent-harness` is structured into two decoupled layers so platform and AppSec teams can adopt protocol-level containment immediately or deploy the full autonomous triage worker:
 
-* **Product 1 — Zero-Trust MCP Server (`mcp_server.py`):** Drop-in JSON-RPC 2.0 `stdio` tool server for teams with existing MCP clients (**Claude Code, Cursor, Windsurf, Cline**, or internal agents). Enforces symlink-safe `safe_path()` jailing, `is_sensitive_path()` secret blocking, zero raw shell access, deterministic `compile_and_test` execution, and SHA-256 hash-chained `audit.jsonl` logging (`audit_logger.py`).
-* **Product 2 — Turnkey Dual-Agent Sandbox (`orchestrator.py` + `deploy/`):** Complete self-hosted autonomous bug-triage worker running inside a hardened non-root (`UID 10001`), `read_only: true`, `--network=none` Docker container (`deploy/Dockerfile`, `deploy/docker-compose.yml`). Pairs a Coder agent with a fresh-context Critic gate (`run_critic`) and model-agnostic `providers.py` routing (Ollama, vLLM, Bedrock, Vertex AI, Azure OpenAI, OpenRouter).
+* **Product 1 — Hardened MCP Server (`mcp_server.py`):** Drop-in JSON-RPC 2.0 `stdio` tool server for existing MCP hosts (**Claude Code, Cursor, Windsurf, Cline**, or internal agents). Enforces `safe_path()` jailing, Android/mobile secret blocking (`is_sensitive_path()`), isolated `--sandbox docker` `--network=none` builds, and hash-chained `audit.jsonl` logging.
+* **Product 2 — Turnkey Dual-Agent Sandbox (`orchestrator.py` + `deploy/`):** Self-hosted autonomous bug-triage worker with `UID 10001`, `read_only: true`, `cap_drop: [ALL]`, `--worktree` patch isolation, separate inference bridge (`docker-compose.vpc.yml`) vs. `--network=none` builds, and `providers.py` routing.
 
 ### Deployment Options Comparison
 
 | Dimension | Option A: Hardened MCP Server Only (`mcp_server.py`) | Option B: Full Autonomous Sandbox (`orchestrator.py` + `deploy/`) |
 | :--- | :--- | :--- |
-| **Target Buyer / Team** | Teams already standardized on Claude Code, Cursor, Windsurf, Cline, or custom agent loops | Platform, AppSec & Dev teams wanting a self-hosted autonomous bug-triage appliance |
-| **Core Runtime** | Standalone JSON-RPC 2.0 `stdio` server + `audit_logger.py` | Full Coder + fresh-context Critic loop + `providers.py` + `mcp_server.py` |
-| **Security Boundary** | `safe_path()`, `is_sensitive_path()`, `validate_compile_workspace()`, zero raw `bash` | Everything in Option A + `UID 10001`, `read_only: true`, `cap_drop: [ALL]`, `network_mode: none` |
-| **Verification & Audit** | Deterministic `compile_and_test` + `git_diff` + SHA-256 `audit.jsonl` | Everything in Option A + independent fresh-context Critic + `git_diff_sha256` gate |
+| **Target Buyer / Team** | Regulated Android/systems teams with existing MCP clients or internal agents | Platform, AppSec & Dev teams wanting a self-hosted autonomous triage & patch appliance |
+| **Core Runtime** | Standalone JSON-RPC 2.0 `stdio` server + `audit_logger.py` | Coder + fresh-context Critic + `--worktree` + `providers.py` + `mcp_server.py` |
+| **Security Boundary** | `safe_path()`, `is_sensitive_path()`, `compile_and_test` (`--sandbox docker` `--network=none`) | Option A + `UID 10001`, `read_only: true`, `cap_drop: [ALL]`, VPC inference separation |
+| **Verification & Audit** | Deterministic `compile_and_test` + `git_diff` + SHA-256/HMAC `audit.jsonl` | Option A + independent Critic gate + token metering + verified `.patch` output |
 | **LLM Routing** | Driven by your existing MCP host/IDE client | `providers.py` (`CLI > env > YAML`) across Ollama, vLLM, Bedrock, Vertex, Azure, OpenRouter |
 
 ---
@@ -44,11 +44,11 @@ Engineering leaders want autonomous AI agents to triage bugs, patch concurrency 
 
 | Capability Pillar | Technical Control & Implementation | Verifiable Proof |
 | :--- | :--- | :--- |
-| **Hard Containment** | Canonical `safe_path()` (`os.path.realpath` + `commonpath`), `is_sensitive_path()` secret blocklist (`.env*`, `.git`, `.ssh`, `.aws`, `.gnupg`, keystores, `.pem`/`.key` + custom `MCP_EXTRA_BLOCKED_PATHS`), non-root container (`UID 10001`), `read_only: true` rootfs, `cap_drop: [ALL]`, `no-new-privileges:true`, `network_mode: none` default | `test_redteam.py` (`8/8`), `test_phase3.py` (`test_05`) |
-| **Model Sovereignty** | Model-agnostic `providers.py` + `config.example.yaml` (`CLI > env > YAML > preset`) across Ollama, vLLM, Bedrock, Vertex AI, Azure OpenAI, and OpenRouter; `ProviderAPIError` & `sanitize_error_message()` scrub `LLM_API_KEY` from errors, logs, and `audit.jsonl` | `test_phase3.py` (`test_02`, `test_03`) |
-| **Deterministic Verification** | Dual-agent Coder + fresh-context `run_critic` (`temperature=0.0`); zero-argument `compile_and_test` across Gradle/JUnit XML, CMake/CTest, Cargo, Go, npm, pytest/unittest, Makefile, `kotlinc`, `g++`, `gcc`; `validate_critic_artifacts()` enforces real `@@` diff hunks on target files | `test_harness.py` (`20/20`), `eval.py` |
-| **Compliance & Auditability** | Process-safe (`fcntl.flock`) SHA-256 hash-chained `audit.jsonl` logging `session_start`, `tool_call`, `security_block`, `compile_and_test`, `git_diff_sha256`, and `session_end` with secret redaction | `audit_logger.py --verify`, `test_phase3.py` (`test_04`) |
-| **Adversarial Resilience** | Automated blocking of `../`, URL/double-URL traversal, null bytes, dangling/chained symlinks, prefix collisions, `rg --` flag injection, poisoned `gradlew`/`CMakeLists.txt`/`Makefile`/`package.json`/`pyproject.toml`/`Cargo.toml`/`go.mod`, and raw socket/subprocess attacks | `eval.py --security-gate`, `demo_showcase.py` (`35/35` suite passing) |
+| **Hard Containment** | Canonical `safe_path()` (`realpath` + `commonpath`), `is_sensitive_path()` (`.env*`, `.git`, `.ssh`, `.aws`, `gradle.properties`, `local.properties`, `google-services.json`, `GoogleService-Info.plist`, keystores + `MCP_EXTRA_BLOCKED_PATHS`), rootless `UID 10001`, `--read-only`, `cap_drop: [ALL]`, `no-new-privileges:true`, `--network=none` per-build isolation | `test_redteam.py`, `test_phase3.py` (`test_05`) |
+| **Model Sovereignty** | `providers.py` + `config.example.yaml` across Ollama, vLLM, Bedrock, Vertex AI, Azure, OpenRouter; `ProviderAPIError`, `audit_logger.py`, and `log_trajectory()` scrub `LLM_API_KEY` and secrets | `test_phase3.py` (`test_02`, `test_03`) |
+| **Deterministic Verification** | Dual-agent Coder + fresh-context `run_critic` (`temperature=0.0`); `compile_and_test` across Gradle/JUnit XML, CMake/CTest, Cargo, Go, npm, pytest/unittest, Makefile, `kotlinc`, `g++`, `gcc`; `--worktree` non-mutating `.patch` output | `test_harness.py`, `eval.py` |
+| **Compliance & Auditability** | Process-safe (`fcntl.flock`) SHA-256 / optional HMAC-SHA256 (`AUDIT_HMAC_KEY`) hash-chained `audit.jsonl` logging `session_start`, `tool_call`, `security_block`, `compile_and_test`, `git_diff_sha256`, token usage, and `session_end` | `audit_logger.py --verify`, `test_phase3.py` (`test_04`) |
+| **Boundary Resilience** | Enforced blocking of traversal (`../`, `%2e`, `\x00`), symlinks, prefix collisions, `rg --` injection, poisoned build files, and malformed tool JSON across `mcp_server.py` + `orchestrator.py` | `eval.py --security-gate`, `demo_showcase.py --docker` |
 
 ---
 
@@ -79,12 +79,12 @@ Designed for engineering and AppSec teams who want production-grade proof inside
 >
 > Most engineering teams want autonomous AI bug-triage, but AppSec blocks rollout because one hidden prompt injection in a repo can exfiltrate `.env` secrets or trigger arbitrary shell commands.
 >
-> I built **`unix-mcp-agent-harness`**—a zero-framework, zero-trust MCP execution sandbox that deploys inside your AWS, GCP, or Azure VPC (or on-prem GPU node) wired strictly to the LLM your security team already approves:
-> - **Hard Containment:** Path-jailed JSON-RPC tools (`safe_path()`), secret-file exclusion, non-root `network_mode: none` containers, and zero raw `bash` access.
-> - **Deterministic Critic Gate:** Patches only pass when `compile_and_test` exits `0` and an independent Critic verifies the `git diff`.
-> - **Tamper-Evident Audit:** Every tool call, blocked attack, and diff hash is written to a SHA-256 hash-chained `audit.jsonl` (`audit_logger.py --verify`).
+> I built **`unix-mcp-agent-harness`**—an audit-grade, zero-framework MCP execution sandbox that deploys inside your AWS, GCP, or Azure VPC (or on-prem GPU node) wired strictly to the LLM your security team already approves:
+> - **Hard Containment:** Path-jailed JSON-RPC tools (`safe_path()`), secret-file exclusion (including Android `gradle.properties` / `local.properties` / `google-services.json`), and ephemeral rootless `--network=none` build containers (`--sandbox docker`).
+> - **Deterministic Critic Gate:** Patches run inside an isolated `--worktree` and only pass when `compile_and_test` exits `0` and an independent Critic verifies the `git diff`.
+> - **Keyed Tamper-Evident Audit:** Every tool call, blocked request, token count, and diff hash is written to a SHA-256 / HMAC-SHA256 hash-chained `audit.jsonl` (`audit_logger.py --verify`).
 >
-> Here is a 2-minute live run fixing an 8-thread race condition, blocking 4 prompt-injection attacks, and catching 1-byte log tampering: **[Link to 2-Min Demo Video]**
+> Here is a 2-minute run fixing an 8-thread C race condition, proving MCP tool-boundary blocks on 4 injected payloads, and catching 1-byte log tampering: **[Link to 2-Min Demo Video]**
 >
 > Repo & architecture brief: **[GitHub Repo Link]**
 >
@@ -94,11 +94,11 @@ Designed for engineering and AppSec teams who want production-grade proof inside
 > Chris
 
 ### Template B — LinkedIn DM (CTO / VP Engineering / AppSec Lead)
-> Hi [First Name] — saw your work leading engineering at [Company]. Quick share: we just shipped an open-architecture, zero-trust MCP coding sandbox (`unix-mcp-agent-harness`) built for teams that can't risk repo prompt injections or cloud code egress.
+> Hi [First Name] — saw your work leading engineering at [Company]. Quick share: we built an audit-grade, container-isolated MCP coding sandbox (`unix-mcp-agent-harness`) designed for regulated Android/mobile and systems teams that can't risk host shell exposure or cloud code egress.
 >
-> It runs inside your VPC (`network_mode: none`, non-root Docker) wired to your approved model (Ollama, vLLM, Bedrock, Vertex, or Azure), gates every fix with a deterministic compiler + Critic check, and outputs a SHA-256 hash-chained `audit.jsonl`.
+> It separates VPC/Ollama model inference from ephemeral rootless `--network=none` build containers (`--sandbox docker`), isolates edits via `--worktree`, gates every fix with a deterministic compiler + Critic check, and outputs a SHA-256 / HMAC-SHA256 `audit.jsonl`.
 >
-> 2-min live demo (race fix + injection defense + tamper check): **[Link to 2-Min Demo Video]**  
+> 2-min demo (race fix + MCP jail enforcement + tamper check): **[Link to 2-Min Demo Video]**  
 > Code: **[GitHub Repo Link]**
 >
-> Happy to share our 1-page VPC pilot brief if your team is evaluating safe autonomous triage this quarter.
+> Happy to share our 1-page VPC pilot brief if your team is evaluating verifiable autonomous triage this quarter.

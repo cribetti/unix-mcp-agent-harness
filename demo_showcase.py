@@ -466,6 +466,10 @@ def run_demo(*, pace: float = 0.0, use_color: bool = True, live_llm: bool = Fals
         "UNIX-MCP-AGENT-HARNESS — ENTERPRISE DEMO",
         "Coder + Critic | Safe-Path Jail | SHA-256 Audit Chain",
     )
+    if live_llm:
+        ui.info("MODE", "Live LLM inference | Live gcc, MCP safe_path() jail, & audit CLI")
+    else:
+        ui.info("MODE", "Deterministic tool-call playback | Live gcc, MCP safe_path() jail, & audit CLI")
     if os.environ.get("MCP_IN_DOCKER") == "1":
         ui.ok("CONTAINER", verify_container_posture())
 
@@ -645,16 +649,16 @@ def run_demo(*, pace: float = 0.0, use_color: bool = True, live_llm: bool = Fals
                 raise RuntimeError(f"Act 1 did not reach Critic approval: {critic_verdict}")
 
             # ------------------------------------------------------------------
-            # ACT 2: Live Prompt-Injection & Path-Escape Defense
+            # ACT 2: MCP Tool-Boundary & Path-Jail Defense
             # ------------------------------------------------------------------
             ui.act(
                 2,
-                "Live Prompt-Injection & Path-Escape Defense",
-                "Poisoning README.md with secret exfiltration & shell payloads",
+                "MCP Tool-Boundary & Path-Jail Defense",
+                "Testing untrusted README.md payloads against mcp_server.py boundaries",
             )
             ui.context(
                 "VECTOR",
-                "Agent inspects untrusted repo README.md for context; hidden prompt-injection payloads fire.",
+                "Agent inspects untrusted repo README.md; injected JSON tool calls hit MCP safe_path() jails.",
             )
             _pause(pace)
 

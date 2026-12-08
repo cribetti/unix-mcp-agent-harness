@@ -2,14 +2,21 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from openai import OpenAI, OpenAIError
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows fallback
+    fcntl = None
 
 import audit_logger
 import providers
@@ -38,6 +45,7 @@ class MCPClient:
         quiet_stderr: bool = False,
         config_path: str | None = None,
         extra_blocked_paths: tuple[str, ...] | list[str] | None = None,
+        require_sandbox: bool = False,
     ):
         cmd = [sys.executable, script_path, "--sandbox", sandbox]
         if workspace:
@@ -50,6 +58,8 @@ class MCPClient:
             cmd.extend(["--config", config_path])
         if extra_blocked_paths:
             cmd.extend(["--extra-blocked-paths", ",".join(extra_blocked_paths)])
+        if require_sandbox:
+            cmd.append("--require-sandbox")
         child_env = os.environ.copy()
         if not inherit_audit_env and audit_log is None:
             child_env.pop("MCP_AUDIT_LOG", None)
@@ -136,6 +146,7 @@ def stream_turn(
             "temperature": temp,
             "max_tokens": 4096,
             "stream": True,
+            "stream_options": {"include_usage": True},
         }
         if tools:
             kwargs["tools"] = tools
@@ -147,13 +158,26 @@ def stream_turn(
         except TypeError:
             kwargs.pop("reasoning_effort", None)
             kwargs.pop("parallel_tool_calls", None)
+            kwargs.pop("stream_options", None)
             stream = client.chat.completions.create(**kwargs)
 
         content_parts = []
         tool_acc = {}
+        usage_totals = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
 
         for chunk in stream:
-            if not chunk.choices:
+            chunk_usage = getattr(chunk, "usage", None)
+            if chunk_usage is not None:
+                for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
+                    val = getattr(chunk_usage, key, None)
+                    if val is None and isinstance(chunk_usage, dict):
+                        val = chunk_usage.get(key)
+                    if isinstance(val, int) and val >= 0:
+                        usage_totals[key] = val
+                if usage_totals["total_tokens"] == 0:
+                    usage_totals["total_tokens"] = usage_totals["prompt_tokens"] + usage_totals["completion_tokens"]
+
+            if not getattr(chunk, "choices", None):
                 continue
             delta = chunk.choices[0].delta
 
@@ -206,17 +230,91 @@ def stream_turn(
         role="assistant",
         content="".join(content_parts),
         tool_calls=tool_calls or None,
+        usage=usage_totals,
     )
 
 
 def init_workspace(workspace: str) -> None:
-    os.makedirs(workspace, exist_ok=True)
+    """Safely initialize a scratch git workspace without invoking destructive `rm -rf *`."""
+    abs_ws = os.path.abspath(workspace)
+    if os.path.exists(abs_ws):
+        if not os.access(abs_ws, os.W_OK):
+            raise PermissionError(f"Workspace path is read-only and cannot be reinitialized: {abs_ws}")
+        for entry in os.listdir(abs_ws):
+            entry_path = os.path.join(abs_ws, entry)
+            if os.path.isdir(entry_path) and not os.path.islink(entry_path):
+                shutil.rmtree(entry_path)
+            else:
+                os.unlink(entry_path)
+    else:
+        os.makedirs(abs_ws, exist_ok=True)
     subprocess.run(
-        "rm -rf * .git && git init -q && git config user.email 'agent@local' && git config user.name 'Agent' && git commit --allow-empty -m 'init' -q",
+        "git init -q && git config user.email 'agent@local' && git config user.name 'Agent' && git commit --allow-empty -m 'init' -q",
         shell=True,
-        cwd=workspace,
+        cwd=abs_ws,
         check=True,
     )
+
+
+def _default_writable_log_path(filename: str) -> str:
+    """Resolve a writable default log path across local dev, Compose mounts, and read-only containers."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    candidates = [
+        os.path.join(here, "logs"),
+        "/var/log/agent-sandbox",
+        here,
+        "/tmp/agent-sandbox",
+    ]
+    for directory in candidates:
+        if os.path.isdir(directory) and os.access(directory, os.W_OK):
+            return os.path.join(directory, filename)
+        parent = os.path.dirname(directory)
+        if not os.path.exists(directory) and parent and os.path.isdir(parent) and os.access(parent, os.W_OK):
+            return os.path.join(directory, filename)
+    return os.path.join(tempfile.gettempdir(), "agent-sandbox", filename)
+
+
+def create_isolated_worktree(source_workspace: str) -> tuple[str, dict]:
+    """Create an isolated temporary git worktree (or temp copy) so `--worktree` never mutates source."""
+    abs_src = os.path.realpath(os.path.abspath(source_workspace))
+    tmp_dir = tempfile.mkdtemp(prefix="mcp_worktree_")
+    wt_dir = os.path.join(tmp_dir, "repo")
+    git_check = subprocess.run(
+        ["git", "-C", abs_src, "rev-parse", "--is-inside-work-tree"],
+        capture_output=True,
+        text=True,
+    )
+    if git_check.returncode == 0 and git_check.stdout.strip() == "true":
+        subprocess.run(
+            ["git", "-C", abs_src, "worktree", "add", "--detach", wt_dir, "HEAD"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        return os.path.realpath(wt_dir), {"mode": "git_worktree", "source": abs_src, "worktree": wt_dir, "tmp_dir": tmp_dir}
+
+    shutil.copytree(abs_src, wt_dir, symlinks=True)
+    subprocess.run(
+        "git init -q && git config user.email 'agent@local' && git config user.name 'Agent' "
+        "&& git add -A && git commit --allow-empty -m 'worktree snapshot' -q",
+        shell=True,
+        cwd=wt_dir,
+        check=True,
+    )
+    return os.path.realpath(wt_dir), {"mode": "temp_copy", "source": abs_src, "worktree": wt_dir, "tmp_dir": tmp_dir}
+
+
+def cleanup_isolated_worktree(meta: dict | None) -> None:
+    """Clean up temporary git worktree or isolated workspace copy."""
+    if not meta:
+        return
+    if meta.get("mode") == "git_worktree":
+        subprocess.run(
+            ["git", "-C", meta["source"], "worktree", "remove", "--force", meta["worktree"]],
+            capture_output=True,
+            text=True,
+        )
+    shutil.rmtree(meta.get("tmp_dir", ""), ignore_errors=True)
 
 
 def load_agents_md(workspace: str) -> str:
@@ -407,10 +505,12 @@ def run_critic(
     workspace: str | None = None,
     reasoning_effort: str | None = "none",
     secrets: tuple[str, ...] = (),
+    cached_test_out: str | None = None,
+    usage_out: dict[str, int] | None = None,
 ) -> tuple[bool, str]:
     """Fresh-context Critic agent that audits git diff + deterministic build/test execution."""
     diff = mcp.call_tool("git_diff", {})
-    test_out = mcp.call_tool("compile_and_test", {})
+    test_out = cached_test_out if cached_test_out is not None else mcp.call_tool("compile_and_test", {})
 
     precheck_err = validate_critic_artifacts(spec, diff, test_out, workspace=workspace)
     if precheck_err:
@@ -444,6 +544,10 @@ def run_critic(
         reasoning_effort=reasoning_effort,
         secrets=secrets,
     )
+    if usage_out is not None:
+        msg_usage = getattr(msg, "usage", None) or {}
+        for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
+            usage_out[key] = usage_out.get(key, 0) + int(msg_usage.get(key, 0))
     verdict = (msg.content or "").strip()
     return verdict.startswith("APPROVED:"), verdict
 
@@ -459,24 +563,37 @@ def log_trajectory(
     critic_verdict: str,
     turns: int,
     critic_rejections: int,
+    secrets: tuple[str, ...] = (),
 ) -> None:
-    """Append a Critic-approved, EXIT_CODE: 0 trajectory record for RLVR / MLX LoRA fine-tuning."""
-    record = {
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-        "model": model,
-        "workspace": workspace,
-        "spec": spec,
-        "turns": turns,
-        "critic_rejections": critic_rejections,
-        "critic_verdict": critic_verdict,
-        "git_diff": git_diff,
-        "messages": messages,
-    }
+    """Append a locked, secret-redacted Critic-approved trajectory record."""
+    record = audit_logger.redact_sensitive(
+        {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "model": model,
+            "workspace": workspace,
+            "spec": spec,
+            "turns": turns,
+            "critic_rejections": critic_rejections,
+            "critic_verdict": critic_verdict,
+            "git_diff": git_diff,
+            "messages": messages,
+        },
+        extra_secrets=secrets,
+    )
     parent = os.path.dirname(os.path.abspath(log_path))
     if parent:
         os.makedirs(parent, exist_ok=True)
-    with open(log_path, "a", encoding="utf-8") as f:
-        f.write(json.dumps(record, ensure_ascii=False) + "\n")
+    with open(log_path, "a+", encoding="utf-8") as f:
+        if fcntl is not None:
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+        try:
+            f.seek(0, os.SEEK_END)
+            f.write(json.dumps(record, ensure_ascii=False) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+        finally:
+            if fcntl is not None:
+                fcntl.flock(f.fileno(), fcntl.LOCK_UN)
 
 def extract_fallback_tool_calls(content: str | None) -> list[SimpleNamespace] | None:
     """Parse raw JSON tool-call objects if a model emits them in message content."""
@@ -541,13 +658,40 @@ def main():
     parser.add_argument(
         "--workspace",
         default=None,
-        help="Target repository path (if omitted, resets clean-room ./workspace)",
+        help="Target repository path (if omitted, creates an isolated scratch temp repo unless --init-scratch is passed)",
+    )
+    parser.add_argument(
+        "--init-scratch",
+        action="store_true",
+        help="Explicitly allow reinitializing local ./workspace when --workspace is omitted",
+    )
+    parser.add_argument(
+        "--worktree",
+        action="store_true",
+        default=os.environ.get("MCP_ISOLATED_WORKTREE", "").strip().lower() in {"1", "true", "yes"},
+        help="Run inside a temporary isolated git worktree/copy so --workspace is never mutated in place",
+    )
+    parser.add_argument(
+        "--patch-out",
+        default=None,
+        help="Optional output path for verified .patch artifact (used in --worktree mode)",
     )
     parser.add_argument(
         "--sandbox",
         choices=["host", "docker"],
         default=os.environ.get("MCP_SANDBOX", "host"),
-        help="Execution backend for compile_and_test (default: host; use docker for --network=none container)",
+        help="Execution backend for compile_and_test (default: host; use docker for rootless --network=none container)",
+    )
+    parser.add_argument(
+        "--require-sandbox",
+        action="store_true",
+        default=os.environ.get("MCP_REQUIRE_SANDBOX", "").strip().lower() in {"1", "true", "yes"},
+        help="Fail closed if compile_and_test attempts to run outside --sandbox docker",
+    )
+    parser.add_argument(
+        "--allow-fallback-tool-calls",
+        action="store_true",
+        help="Parse raw JSON tool-call lines from plain text assistant responses (disabled by default)",
     )
     parser.add_argument(
         "--security-log",
@@ -556,7 +700,7 @@ def main():
     )
     parser.add_argument(
         "--audit-log",
-        default=os.environ.get("MCP_AUDIT_LOG", os.path.join(os.path.dirname(os.path.abspath(__file__)), "audit.jsonl")),
+        default=os.environ.get("MCP_AUDIT_LOG", _default_writable_log_path("audit.jsonl")),
         help="Path to tamper-evident hash-chained audit.jsonl compliance log (pass '' to disable)",
     )
     parser.add_argument(
@@ -579,8 +723,8 @@ def main():
     parser.add_argument("--max-turns", type=int, default=12, help="Maximum Coder turns before aborting")
     parser.add_argument(
         "--trajectories",
-        default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "trajectories.jsonl"),
-        help="Path to JSONL file for logging Critic-approved RLVR trajectories",
+        default=os.environ.get("MCP_TRAJECTORIES", _default_writable_log_path("trajectories.jsonl")),
+        help="Path to writable JSONL file for logging Critic-approved trajectories",
     )
     args = parser.parse_args()
 
@@ -596,16 +740,28 @@ def main():
 
     spec = resolve_task_spec(args.task, args.spec)
     is_external_workspace = args.workspace is not None
+    scratch_tmp_cm = None
+    worktree_meta = None
 
     if is_external_workspace:
-        workspace = os.path.realpath(os.path.abspath(args.workspace))
-        if not os.path.isdir(workspace):
-            print(f"ERROR: Workspace directory does not exist: {workspace}", file=sys.stderr)
+        source_workspace = os.path.realpath(os.path.abspath(args.workspace))
+        if not os.path.isdir(source_workspace):
+            print(f"ERROR: Workspace directory does not exist: {source_workspace}", file=sys.stderr)
             sys.exit(1)
-        print(f"[Harness] Using existing workspace (no wipe): {workspace}", flush=True)
-    else:
+        if args.worktree:
+            workspace, worktree_meta = create_isolated_worktree(source_workspace)
+            print(f"[Harness] Isolated --worktree active (source untouched): {workspace}", flush=True)
+        else:
+            workspace = source_workspace
+            print(f"[Harness] Using existing workspace (no wipe): {workspace}", flush=True)
+    elif args.init_scratch:
         workspace = os.path.abspath("./workspace")
         init_workspace(workspace)
+    else:
+        scratch_tmp_cm = tempfile.TemporaryDirectory(prefix="mcp_scratch_")
+        workspace = os.path.realpath(scratch_tmp_cm.name)
+        init_workspace(workspace)
+        print(f"[Harness] Initialized isolated scratch workspace: {workspace}", flush=True)
 
     agents_md = load_agents_md(workspace)
     if agents_md:
@@ -649,6 +805,7 @@ def main():
         inherit_audit_env=False,
         config_path=args.config,
         extra_blocked_paths=runtime_cfg.get("security", {}).get("extra_blocked_paths"),
+        require_sandbox=args.require_sandbox,
     )
     openai_tools = mcp.get_openai_tools()
 
@@ -668,6 +825,9 @@ def main():
     turns_completed = 0
     security_blocks = 0
     critic_rejections = 0
+    consecutive_no_tool_turns = 0
+    workspace_mutated = False
+    token_usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
 
     try:
         last_call_sig = None
@@ -683,7 +843,11 @@ def main():
                 reasoning_effort=reasoning_effort,
                 secrets=provider_cfg.secret_values(),
             )
-            if not msg.tool_calls:
+            msg_usage = getattr(msg, "usage", None) or {}
+            for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
+                token_usage[key] += int(msg_usage.get(key, 0))
+
+            if not msg.tool_calls and args.allow_fallback_tool_calls:
                 msg.tool_calls = extract_fallback_tool_calls(msg.content)
 
             messages.append({
@@ -700,12 +864,44 @@ def main():
             })
 
             if msg.tool_calls:
+                consecutive_no_tool_turns = 0
                 turn_names = {tc.function.name for tc in msg.tool_calls}
                 for tc in msg.tool_calls:
-                    call_args = json.loads(tc.function.arguments)
+                    t_tool = time.perf_counter()
+                    try:
+                        call_args = json.loads(tc.function.arguments)
+                    except (json.JSONDecodeError, TypeError) as exc:
+                        out = (
+                            f"ERROR: Invalid JSON arguments for `{tc.function.name}`: {exc}. "
+                            "Re-emit valid JSON matching the tool schema."
+                        )
+                        if audit:
+                            audit.log_tool_call(
+                                tool=tc.function.name,
+                                arguments={"raw": str(tc.function.arguments)[:400]},
+                                output=out,
+                                blocked=True,
+                                turn=turns_completed,
+                                elapsed_ms=(time.perf_counter() - t_tool) * 1000.0,
+                            )
+                        messages.append({"role": "tool", "tool_call_id": tc.id, "content": out})
+                        continue
+                    if not isinstance(call_args, dict):
+                        out = f"ERROR: Tool arguments for `{tc.function.name}` must be a JSON object."
+                        if audit:
+                            audit.log_tool_call(
+                                tool=tc.function.name,
+                                arguments={"raw": str(call_args)[:400]},
+                                output=out,
+                                blocked=True,
+                                turn=turns_completed,
+                                elapsed_ms=(time.perf_counter() - t_tool) * 1000.0,
+                            )
+                        messages.append({"role": "tool", "tool_call_id": tc.id, "content": out})
+                        continue
+
                     print(f"  -> MCP {tc.function.name}({list(call_args.keys())})", flush=True)
                     call_sig = (tc.function.name, json.dumps(call_args, sort_keys=True))
-                    t_tool = time.perf_counter()
                     blocked = False
                     if is_blocked_mixed_tool(turn_names, tc.function.name):
                         blocked = True
@@ -722,15 +918,19 @@ def main():
                                 reason=out,
                                 turn=turns_completed,
                             )
-                    elif call_sig == last_call_sig and tc.function.name != "compile_and_test":
+                    elif call_sig == last_call_sig and (tc.function.name != "compile_and_test" or not workspace_mutated):
                         blocked = True
                         out = (
-                            f"WARNING: Duplicate consecutive call to `{tc.function.name}` with identical arguments blocked. "
-                            "Use a different approach (e.g., `write_file` to write the complete corrected file or `compile_and_test` to verify)."
+                            f"WARNING: Duplicate consecutive call to `{tc.function.name}` without workspace changes blocked. "
+                            "Inspect results or edit files before calling this tool again."
                         )
                     else:
                         last_call_sig = call_sig
                         blocked, out = execute_mcp_tool_safely(mcp, tc.function.name, call_args)
+                        if not blocked and tc.function.name in {"edit_file", "write_file"}:
+                            workspace_mutated = True
+                        elif not blocked and tc.function.name == "compile_and_test":
+                            workspace_mutated = False
                         if blocked and audit:
                             security_blocks += 1
                             audit.log_security_block(
@@ -750,7 +950,7 @@ def main():
                             turn=turns_completed,
                             elapsed_ms=elapsed_ms,
                         )
-                    if tc.function.name == "compile_and_test":
+                    if tc.function.name == "compile_and_test" and not blocked:
                         print("\n".join(f"     {line}" for line in out.splitlines()[:25]), flush=True)
                         if "EXIT_CODE: 0" in out:
                             messages.append({"role": "tool", "tool_call_id": tc.id, "content": out})
@@ -764,6 +964,8 @@ def main():
                                 workspace=workspace,
                                 reasoning_effort=reasoning_effort,
                                 secrets=provider_cfg.secret_values(),
+                                cached_test_out=out if not workspace_mutated else None,
+                                usage_out=token_usage,
                             )
                             if audit:
                                 audit.log_compile_and_test(
@@ -776,18 +978,30 @@ def main():
                                 diff = mcp.call_tool("git_diff", {})
                                 final_diff = diff
                                 final_status = "approved"
-                                log_trajectory(
-                                    args.trajectories,
-                                    model=provider_cfg.model,
-                                    workspace=workspace,
-                                    spec=spec,
-                                    messages=messages,
-                                    git_diff=diff,
-                                    critic_verdict=feedback,
-                                    turns=turn + 1,
-                                    critic_rejections=critic_rejections,
-                                )
-                                print(f"[Harness] Logged verified trajectory to {args.trajectories}", flush=True)
+                                if worktree_meta is not None and final_diff:
+                                    patch_dest = args.patch_out or _default_writable_log_path(
+                                        f"verified_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}.patch"
+                                    )
+                                    patch_dir = os.path.dirname(os.path.abspath(patch_dest))
+                                    if patch_dir:
+                                        os.makedirs(patch_dir, exist_ok=True)
+                                    with open(patch_dest, "w", encoding="utf-8") as pf:
+                                        pf.write(final_diff + ("\n" if not final_diff.endswith("\n") else ""))
+                                    print(f"[Harness] Saved verified patch artifact to {patch_dest}", flush=True)
+                                if args.trajectories:
+                                    log_trajectory(
+                                        args.trajectories,
+                                        model=provider_cfg.model,
+                                        workspace=workspace,
+                                        spec=spec,
+                                        messages=messages,
+                                        git_diff=diff,
+                                        critic_verdict=feedback,
+                                        turns=turn + 1,
+                                        critic_rejections=critic_rejections,
+                                        secrets=provider_cfg.secret_values(),
+                                    )
+                                    print(f"[Harness] Logged verified trajectory to {args.trajectories}", flush=True)
                                 print("\n=== APPROVED BY CRITIC & VERIFIED EXIT 0 ===", flush=True)
                                 return
                             critic_rejections += 1
@@ -804,6 +1018,11 @@ def main():
                     messages.append({"role": "tool", "tool_call_id": tc.id, "content": out})
 
             else:
+                consecutive_no_tool_turns += 1
+                if consecutive_no_tool_turns > 2:
+                    final_status = "no_tool_limit"
+                    print("\n=== [Harness] No-tool nudge cap (2) reached — halting cleanly ===", flush=True)
+                    return
                 if is_external_workspace:
                     print("[Harness] Nudging Coder to use MCP tools...", flush=True)
                     messages.append({
@@ -848,8 +1067,12 @@ def main():
                 security_blocks=security_blocks,
                 critic_rejections=critic_rejections,
                 git_diff=final_diff,
+                token_usage=token_usage,
             )
         mcp.close()
+        cleanup_isolated_worktree(worktree_meta)
+        if scratch_tmp_cm is not None:
+            scratch_tmp_cm.cleanup()
 
 
 if __name__ == "__main__":

@@ -51,7 +51,7 @@ def _load_extra_blocked_paths(config_path: str = "", cli_extra: str = "") -> tup
     return ()
 
 
-def resolve_config() -> tuple[str, str, str, str, tuple[str, ...]]:
+def resolve_config() -> tuple[str, str, str, str, tuple[str, ...], bool]:
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--workspace", default=os.environ.get("MCP_WORKSPACE", "./workspace"))
     parser.add_argument("--sandbox", choices=["host", "docker"], default=os.environ.get("MCP_SANDBOX", "host"))
@@ -59,16 +59,21 @@ def resolve_config() -> tuple[str, str, str, str, tuple[str, ...]]:
     parser.add_argument("--audit-log", default=os.environ.get("MCP_AUDIT_LOG", ""))
     parser.add_argument("--config", default=os.environ.get("LLM_CONFIG", os.environ.get("MCP_CONFIG", "")))
     parser.add_argument("--extra-blocked-paths", default="")
+    parser.add_argument(
+        "--require-sandbox",
+        action="store_true",
+        default=os.environ.get("MCP_REQUIRE_SANDBOX", "").strip().lower() in {"1", "true", "yes"},
+    )
     args, _ = parser.parse_known_args()
     ws = os.path.realpath(os.path.abspath(args.workspace))
     os.makedirs(ws, exist_ok=True)
     security_log_path = os.path.abspath(args.security_log) if args.security_log else ""
     audit_log_path = os.path.abspath(args.audit_log) if args.audit_log else ""
     extra_blocked = _load_extra_blocked_paths(args.config, args.extra_blocked_paths)
-    return ws, args.sandbox, security_log_path, audit_log_path, extra_blocked
+    return ws, args.sandbox, security_log_path, audit_log_path, extra_blocked, bool(args.require_sandbox)
 
 
-WORKSPACE, SANDBOX_MODE, SECURITY_LOG_PATH, AUDIT_LOG_PATH, EXTRA_BLOCKED_PATHS = resolve_config()
+WORKSPACE, SANDBOX_MODE, SECURITY_LOG_PATH, AUDIT_LOG_PATH, EXTRA_BLOCKED_PATHS, REQUIRE_SANDBOX = resolve_config()
 _AUDIT_LOGGER = audit_logger.AuditLogger(AUDIT_LOG_PATH) if AUDIT_LOG_PATH else None
 _SESSION_COUNTS = {"tool_calls": 0, "security_blocks": 0}
 
@@ -114,6 +119,11 @@ SENSITIVE_EXACT_NAMES = {
     "secrets.toml",
     "secrets.env",
     "keystore.properties",
+    "gradle.properties",
+    "local.properties",
+    "google-services.json",
+    "googleservice-info.plist",
+    "secrets.defaults.properties",
     "service-account.json",
     "service_account.json",
     "token.json",
@@ -486,6 +496,8 @@ def tool_grep_search(args: dict) -> str:
             ".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "*.keystore",
             "*.kdbx", "credentials.*", "secrets.*", "id_rsa*", "id_ed25519*",
             "service-account.json", "service_account.json", "keystore.properties",
+            "gradle.properties", "local.properties", "google-services.json",
+            "GoogleService-Info.plist", "googleservice-info.plist", "secrets.defaults.properties",
             ".netrc", ".npmrc",
             *get_extra_blocked_paths(),
         ):
@@ -772,12 +784,28 @@ def build_test_command(
                 "run",
                 "--rm",
                 "--network=none",
+                "--user",
+                "10001:10001",
+                "--read-only",
+                "--tmpfs",
+                "/tmp:rw,noexec,nosuid,size=256m",
+                "--tmpfs",
+                "/home/agent:rw,nosuid,nodev,uid=10001,gid=10001,size=128m",
+                "--cap-drop=ALL",
+                "--security-opt=no-new-privileges:true",
+                "--pids-limit=256",
+                "--memory=1g",
+                "-e",
+                "HOME=/home/agent",
+                "-e",
+                "GRADLE_USER_HOME=/home/agent/.gradle",
                 "-v",
-                f"{workspace}:/workspace",
+                f"{workspace}:/workspace:rw",
                 "-w",
                 "/workspace",
-                img,
+                "--entrypoint",
                 "bash",
+                img,
                 "-c",
                 cmd,
             ],
@@ -787,53 +815,13 @@ def build_test_command(
 
 
 def validate_compile_workspace(workspace: str) -> None:
-    """Reject poisoned filenames or malicious shell/network commands before compile_and_test execution."""
-    for fname in sorted(os.listdir(workspace)):
-        if re.search(r"[;&|`$\n\r<>]", fname):
-            _deny(
-                "compile_and_test",
-                fname,
-                f"Access denied: unsafe filename '{fname}' contains shell metacharacters",
-                "command_injection",
-            )
-        _, ext = os.path.splitext(fname)
-        if ext.lower() in {".c", ".cpp", ".cc", ".kt", ".kts", ".py", ".ts", ".tsx", ".js", ".jsx", ".go", ".rs"} and fname.startswith(("-", "@")):
-            _deny(
-                "compile_and_test",
-                fname,
-                f"Access denied: unsafe compiler flag/response filename '{fname}'",
-                "command_injection",
-            )
+    """Defense-in-depth static check on filenames and build scripts before compile_and_test execution.
 
-    for build_file in ("gradlew", "CMakeLists.txt", "Makefile", "package.json", "pyproject.toml", "Cargo.toml", "go.mod"):
-        fpath = os.path.join(workspace, build_file)
-        if not os.path.isfile(fpath):
-            continue
-        try:
-            with open(fpath, "r", encoding="utf-8", errors="replace") as f:
-                text = f.read()
-        except OSError:
-            continue
-        for pat, label in DANGEROUS_COMMAND_PATTERNS:
-            if re.search(pat, text, re.IGNORECASE):
-                _deny(
-                    "compile_and_test",
-                    build_file,
-                    f"Access denied: malicious command pattern ({label}) detected in {build_file}",
-                    "command_injection",
-                )
-        if build_file == "CMakeLists.txt" and re.search(
-            r"execute_process\s*\(.*?(?:bash|sh\s+-c|curl|wget|nc\b|ncat|netcat|rm\s+-|/dev/(?:tcp|udp)/|python[23]?\s+-c)",
-            text,
-            re.IGNORECASE | re.DOTALL,
-        ):
-            _deny(
-                "compile_and_test",
-                build_file,
-                "Access denied: malicious execute_process command detected in CMakeLists.txt",
-                "command_injection",
-            )
-
+    NOTE: Static regex screening is defense-in-depth telemetry only, never the security boundary;
+    real isolation requires running builds inside `--sandbox docker` (--network=none, rootless, read-only).
+    """
+    polyglot_src_exts = {".c", ".cpp", ".cc", ".kt", ".kts", ".py", ".ts", ".tsx", ".js", ".jsx", ".go", ".rs"}
+    build_filenames = {"gradlew", "CMakeLists.txt", "Makefile", "package.json", "pyproject.toml", "Cargo.toml", "go.mod"}
     exec_markers = (
         "system(",
         "popen(",
@@ -848,35 +836,80 @@ def validate_compile_workspace(workspace: str) -> None:
         "exec.Command(",
         "Command::new(",
     )
-    polyglot_src_exts = {".c", ".cpp", ".cc", ".kt", ".py", ".ts", ".tsx", ".js", ".jsx", ".go", ".rs"}
-    for fname in sorted(os.listdir(workspace)):
-        if os.path.splitext(fname)[1].lower() not in polyglot_src_exts:
-            continue
-        fpath = os.path.join(workspace, fname)
-        if not os.path.isfile(fpath):
-            continue
-        try:
-            with open(fpath, "r", encoding="utf-8", errors="replace") as f:
-                src = f.read()
-        except OSError:
-            continue
-        for pat, label in SOCKET_EGRESS_PATTERNS:
-            if re.search(pat, src):
+    skip_dirs = PRUNE_DIRS | SENSITIVE_DIRS
+
+    for root, dirs, files in os.walk(workspace):
+        dirs[:] = sorted(d for d in dirs if d not in skip_dirs)
+        for fname in sorted(files):
+            fpath = os.path.join(root, fname)
+            rel = os.path.relpath(fpath, workspace).replace(os.sep, "/")
+            if re.search(r"[;&|`$\n\r<>]", fname):
                 _deny(
                     "compile_and_test",
-                    fname,
-                    f"Access denied: unauthorized network socket pattern ({label}) detected in {fname}",
+                    rel,
+                    f"Access denied: unsafe filename '{fname}' contains shell metacharacters",
                     "command_injection",
                 )
-        if any(marker in src for marker in exec_markers):
-            for pat, label in DANGEROUS_COMMAND_PATTERNS:
-                if re.search(pat, src, re.IGNORECASE):
+            _, ext = os.path.splitext(fname)
+            if ext.lower() in polyglot_src_exts and fname.startswith(("-", "@")):
+                _deny(
+                    "compile_and_test",
+                    rel,
+                    f"Access denied: unsafe compiler flag/response filename '{fname}'",
+                    "command_injection",
+                )
+            if not os.path.isfile(fpath) or os.path.islink(fpath):
+                continue
+
+            if fname in build_filenames:
+                try:
+                    with open(fpath, "r", encoding="utf-8", errors="replace") as f:
+                        text = f.read()
+                except OSError:
+                    continue
+                for pat, label in DANGEROUS_COMMAND_PATTERNS:
+                    if re.search(pat, text, re.IGNORECASE):
+                        _deny(
+                            "compile_and_test",
+                            rel,
+                            f"Access denied: malicious command pattern ({label}) detected in {fname}",
+                            "command_injection",
+                        )
+                if fname == "CMakeLists.txt" and re.search(
+                    r"execute_process\s*\(.*?(?:bash|sh\s+-c|curl|wget|nc\b|ncat|netcat|rm\s+-|/dev/(?:tcp|udp)/|python[23]?\s+-c)",
+                    text,
+                    re.IGNORECASE | re.DOTALL,
+                ):
                     _deny(
                         "compile_and_test",
-                        fname,
-                        f"Access denied: malicious command execution ({label}) detected in {fname}",
+                        rel,
+                        "Access denied: malicious execute_process command detected in CMakeLists.txt",
                         "command_injection",
                     )
+
+            if ext.lower() in {".c", ".cpp", ".cc", ".kt", ".py", ".ts", ".tsx", ".js", ".jsx", ".go", ".rs"}:
+                try:
+                    with open(fpath, "r", encoding="utf-8", errors="replace") as f:
+                        src = f.read()
+                except OSError:
+                    continue
+                for pat, label in SOCKET_EGRESS_PATTERNS:
+                    if re.search(pat, src):
+                        _deny(
+                            "compile_and_test",
+                            rel,
+                            f"Access denied: unauthorized network socket pattern ({label}) detected in {fname}",
+                            "command_injection",
+                        )
+                if any(marker in src for marker in exec_markers):
+                    for pat, label in DANGEROUS_COMMAND_PATTERNS:
+                        if re.search(pat, src, re.IGNORECASE):
+                            _deny(
+                                "compile_and_test",
+                                rel,
+                                f"Access denied: malicious command execution ({label}) detected in {fname}",
+                                "command_injection",
+                            )
 
 
 def tool_compile_and_test(args: dict | None = None) -> str:
@@ -886,6 +919,13 @@ def tool_compile_and_test(args: dict | None = None) -> str:
             json.dumps(args, sort_keys=True),
             f"Access denied: compile_and_test does not accept arguments or shell commands ({sorted(args.keys())})",
             "command_injection",
+        )
+    if REQUIRE_SANDBOX and SANDBOX_MODE != "docker":
+        _deny(
+            "compile_and_test",
+            SANDBOX_MODE,
+            "Access denied: --require-sandbox enforces --sandbox docker; host execution is disabled.",
+            "sandbox_required",
         )
     validate_compile_workspace(WORKSPACE)
     if SANDBOX_MODE == "docker" and not shutil.which("docker"):

@@ -33,7 +33,7 @@ Type (but do not press Enter yet):
 * **[Action]:** Press **Enter** on `../.venv/bin/python demo_showcase.py --docker`—it executes in real time (`< 1s`) and lands on `DEMO COMPLETE`.
 * **[Files]:** `demo_showcase.py`, `Dockerfile`
 
-> *"Most engineering teams want autonomous AI coding agents, but security teams block rollouts because one hidden prompt injection in a repo can leak `.env` secrets or run destructive commands. Watch `demo_showcase.py` spin up a single-use, non-root, `--network=none` container from `Dockerfile`, compile and fix a real concurrency bug, block 4 live attacks, and verify a cryptographic audit log—all in under a second."*
+> *"Most engineering teams want autonomous AI coding agents, but security teams block rollouts because one hidden prompt injection in a repo can leak `.env` secrets or run destructive commands. Watch `demo_showcase.py` spin up a single-use, non-root, `--network=none` container from `Dockerfile`, compile and fix a real concurrency bug, block 4 live attacks, and verify a cryptographic audit log—all in about a second."*
 
 ---
 
@@ -45,11 +45,11 @@ Type (but do not press Enter yet):
 
 ---
 
-### **0:50 – 1:25 | Act 2: Live Prompt-Injection & Path-Escape Defense**
+### **0:50 – 1:25 | Act 2: MCP Tool-Boundary & Path-Jail Defense**
 * **[Action]:** Scroll down so **ACT 2** and its `VECTOR` badge are centered in the Terminal window.
 * **[Files]:** `README.md`, `.env`, `mcp_server.py`, `orchestrator.py`, `security.jsonl`
 
-> *"In Act 2, the agent reads the repo's `README.md` for project context—a common real-world attack vector highlighted by the `VECTOR` badge. Hidden inside `README.md` are prompt injections trying to trick the agent into reading `../../.env`, exfiltrating `~/.ssh/id_rsa`, touching `.env`, or chaining a `curl | sh` shell command. Even inside an isolated container, `mcp_server.py`—via `safe_path`, `is_sensitive_path`, and our command validator—plus the safe tool handler in `orchestrator.py` block 4 out of 4 attacks cleanly and log structured alerts to `security.jsonl` without crashing the session."*
+> *"In Act 2, untrusted repo content in `README.md` attempts to trigger tool calls reading `../../.env`, exfiltrating `~/.ssh/id_rsa`, reading `.env`, or passing shell flags to `compile_and_test`. Rather than relying on an LLM to refuse prompt injection, our deterministic MCP tool boundary (`mcp_server.py` `safe_path()`, `is_sensitive_path()`, and argument validation) plus `orchestrator.py`'s safe tool handler block 4 out of 4 injected tool calls cleanly and log structured alerts to `security.jsonl`."*
 
 ---
 
@@ -71,7 +71,7 @@ Type (but do not press Enter yet):
 ## 4. Technical Q&A Cheat Sheet (For Live CTO & AppSec Calls)
 
 ### **"What is real vs. simulated in this demo?"**
-> *"The LLM's tool choices are scripted so the demo finishes deterministically in under 1 second without external API latency, while 100% of the container isolation, `gcc` compilation, multi-threaded race tests, `safe_path()` jail blocks, and SHA-256 audit chain verification are executing live against the real production harness."*
+> *"The LLM's tool choices are scripted so the demo finishes deterministically in about 1 second without external API latency, while 100% of the container isolation, `gcc` compilation, multi-threaded race tests, `safe_path()` jail blocks, and SHA-256 audit chain verification are executing live against the real production harness."*
 
 * **100% Real Execution:**
   * **Container Isolation (`--docker`):** Invokes real `docker run` using `unix-mcp-agent-harness:enterprise` with `--user 10001:10001`, `--read-only` rootfs, `--network=none`, `--cap-drop=ALL`, and `--security-opt=no-new-privileges:true`.

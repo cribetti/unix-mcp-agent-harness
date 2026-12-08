@@ -1,6 +1,6 @@
-# Enterprise VPC Quickstart (< 5 Minutes)
+# Quickstart Guide (`deploy/`)
 
-Spin up the hardened `unix-mcp-agent-harness` sandbox inside your corporate VPC or air-gapped build node, verify sandbox isolation offline (`network_mode: none`), route inference to your approved LLM endpoint, and verify the tamper-evident SHA-256 compliance audit log.
+Deploy the hardened `unix-mcp-agent-harness` sandbox inside your corporate VPC or air-gapped build node, verify sandbox isolation offline (`network_mode: none`), route inference to your approved LLM endpoint, and verify the tamper-evident SHA-256 (or HMAC-SHA256) compliance audit log.
 
 ---
 
@@ -98,23 +98,28 @@ TARGET_WORKSPACE=/abs/path/to/repo \
   docker compose run --rm agent-sandbox --workspace /workspace --help
 ```
 
-### Active Patch & Verify Mode (`:rw` Workspace Mount + VPC/Ollama Network)
-To allow the Coder + Critic loop to inspect, patch, run `compile_and_test`, and emit a verified `git_diff` against your target repository:
+### Active Patch & Verify Mode (`:rw` Workspace or `--worktree` + Separate Inference vs. Build Isolation)
+By architecture, inference connectivity (`orchestrator.py` → local Ollama sidecar or VPC LLM gateway) is separated from untrusted build/test execution (`compile_and_test`):
+- **Use `docker-compose.yml`** (`network_mode: none`, `:ro` workspace) strictly for **offline self-verification (`test_redteam.py`, `demo_showcase.py`, `audit_logger.py --verify`)**. It has no network interface and intentionally cannot reach external/sidecar LLMs.
+- **Use `docker-compose.vpc.yml`** (on the `agent_internal` `internal: true` bridge) for **live Coder + Critic runs** against the air-gapped Ollama sidecar or VPC gateway, while mounting `:rw` (or running `--worktree` directly on the host/VM with `--sandbox docker --require-sandbox` so every `compile_and_test` runs inside an ephemeral rootless `--network=none` container).
+
+> **Note on Docker-outside-of-Docker (`--sandbox docker` from inside Compose):** To launch sibling `--network=none` `compile_and_test` containers from inside a containerized orchestrator, deploy a least-privilege rootless Docker socket proxy (e.g., `tecnativa/docker-socket-proxy` permitting `CONTAINERS=1` only) or run `orchestrator.py --sandbox docker --worktree` directly on the Linux build VM while keeping inference endpoints locked to VPC ingress/egress ACLs.
 
 ```bash
-# With air-gapped local Ollama sidecar:
+# With air-gapped local Ollama sidecar (logs & trajectories written to ./logs):
 docker compose -f docker-compose.vpc.yml run --rm \
   -v /abs/path/to/repo:/workspace:rw \
   agent-sandbox \
   --workspace /workspace \
+  --worktree \
   --task "Fix the thread-safety bug in TokenBucket.kt and verify all unit tests pass."
 
-# Or with an external corporate VPC endpoint (Bedrock / Vertex / Azure / vLLM):
-docker compose run --rm \
-  --network bridge \
-  -v /abs/path/to/repo:/workspace:rw \
-  agent-sandbox \
-  --workspace /workspace \
+# Or run directly on host/VM with strict ephemeral container isolation for builds/tests:
+../../.venv/bin/python ../orchestrator.py \
+  --workspace /abs/path/to/repo \
+  --worktree \
+  --sandbox docker \
+  --require-sandbox \
   --task "Fix the thread-safety bug in TokenBucket.kt and verify all unit tests pass."
 ```
 
@@ -136,12 +141,12 @@ docker compose run --rm --entrypoint python agent-sandbox /app/audit_logger.py -
 | Control | Setting |
 | :--- | :--- |
 | Non-root execution | `user: "10001:10001"` (no login shell) |
-| Immutable container rootfs | `read_only: true` + `tmpfs` for `/tmp` (`exec,nosuid,nodev`) & `/home/agent` (`noexec,nosuid,nodev`) |
-| Network isolation | `network_mode: none` by default (`docker-compose.vpc.yml` for `internal: true` Ollama sidecar) |
+| Immutable container rootfs | `read_only: true` + `tmpfs` for `/tmp` (`exec,nosuid,nodev`) & `/home/agent` (`nosuid,nodev`, writable `.gradle`) |
+| Network isolation | `network_mode: none` for `docker-compose.yml` & `--sandbox docker` builds; `internal: true` bridge in `docker-compose.vpc.yml` |
 | Privilege escalation | `security_opt: ["no-new-privileges:true"]` |
 | Linux capabilities | `cap_drop: [ALL]` |
 | Resource limits | `cpus: "2.0"`, `mem_limit: 2g`, `pids_limit: 256` |
-| Secret redaction | `LLM_API_KEY` and sensitive tokens automatically scrubbed from errors, logs, and `audit.jsonl` |
+| Secret & trajectory hygiene | `LLM_API_KEY` scrubbed from errors, `audit.jsonl`, & `trajectories.jsonl`; optional `AUDIT_HMAC_KEY` signing |
 
 ---
 

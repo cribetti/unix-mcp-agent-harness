@@ -1,6 +1,19 @@
 # Changelog — `unix-mcp-agent-harness`
 
-All notable milestones for the air-gapped Coder + Critic MCP harness and RLVR pipeline are documented in this file.
+All notable milestones for the air-gapped Coder + Critic MCP harness and SFT/evaluation pipeline are documented in this file.
+
+## [Phase 4 Audit Hardening] — 2026-12-08 — Container Isolation, Android Secrets, Worktree Isolation & Keyed Audit Integrity
+- **Rootless Ephemeral `--sandbox docker` Execution (`mcp_server.py`, `test_harness.py`, `test_redteam.py`):**
+  - Hardened `build_test_command(..., sandbox="docker")` to enforce `--user 10001:10001`, `--read-only`, `--tmpfs /tmp:rw,noexec,nosuid,size=256m`, writable `/home/agent` (`GRADLE_USER_HOME`), `--cap-drop=ALL`, `--security-opt=no-new-privileges:true`, `--pids-limit=256`, `--memory=1g`, `--network=none`, and `--entrypoint bash`, plus `--require-sandbox` (`MCP_REQUIRE_SANDBOX=1`) fail-closed enforcement and recursive `validate_compile_workspace()` static telemetry.
+  - Verified live container execution against the `t.c` `../outside/.env` PoC (`EXIT_CODE: 0`, `ISOLATED_OK`).
+- **Android/Mobile Secret Exclusions (`mcp_server.py`, `test_redteam.py`):**
+  - Added `gradle.properties`, `local.properties`, `google-services.json`, `googleservice-info.plist`, and `secrets.defaults.properties` to `SENSITIVE_EXACT_NAMES` and `rg` exclusions across all MCP tools (`test_08` `test_redteam.py`).
+- **Container Runtime, Dependency Pins & Compose Separation (`deploy/Dockerfile`, `deploy/docker-compose*.yml`, `deploy/QUICKSTART.md`, `requirements.txt`):**
+  - Pinned exact `requirements.txt` versions (`openai==3.57.0`, `PyYAML==6.0.4`), installed `openjdk-21-jdk-headless` with writable `/home/agent/.gradle`, replaced slow `HEALTHCHECK` (`test_redteam.py`) with fast Python import check, set writable `MCP_TRAJECTORIES` / `/app/logs` volume defaults, separated offline `docker-compose.yml` (`network_mode: none`) from `docker-compose.vpc.yml`, and documented Docker socket proxy guidance.
+- **Worktree Mode, Loop Guardrails, Token Metering & `AUDIT_HMAC_KEY` (`orchestrator.py`, `audit_logger.py`, `eval.py`, `test_phase3.py`):**
+  - Added `--worktree` (`MCP_ISOLATED_WORKTREE=1`) + `.patch` artifact output, `--init-scratch` / safe non-destructive temp scratch default (`eval.py` updated), `--allow-fallback-tool-calls` default-off guard, safe malformed tool-JSON recovery, max 2 consecutive no-tool nudge cap, unchanged `compile_and_test` repeat detection + Critic build reuse, locked secret-redacted `log_trajectory()`, session token metering (`session_end.payload.token_usage`), and optional `AUDIT_HMAC_KEY` HMAC-SHA256 signing/downgrade verification (`audit_logger.py --verify --hmac-key`, `test_08` `test_phase3.py`).
+- **Defensible Demo, Docs & Positioning (`demo_showcase.py`, `DEMO_SCRIPT.md`, `SALES_KIT.md`, `SALES_KIT.pdf`, `README.md`, `COMMERCIAL_ROADMAP.md`):**
+  - Removed `"zero arbitrary shell access"` and statistically unverified uplift claims, labeled `demo_showcase.py` deterministic tool-call playback vs. live compiler/jail/audit execution, framed Act 2 accurately as MCP Tool-Boundary & Path-Jail Defense, and re-verified all `37/37` tests + 2-page `SALES_KIT.pdf` via `maintenance_check.py`.
 
 ## [Phase 4] — 2026-12-02 — Polyglot Runner/Diff Support (Python, Node/TS, Go, Rust, Makefile), Custom Secret Denylist & Diagnostics
 - **Polyglot Tooling & Verification (`mcp_server.py`, `orchestrator.py`, `audit_packet.py`, `test_harness.py`, `test_redteam.py`):**

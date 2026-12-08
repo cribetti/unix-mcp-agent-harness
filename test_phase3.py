@@ -119,6 +119,25 @@ class TestPhase3EnterprisePackaging(unittest.TestCase):
             for flag in ("--provider", "--config", "--api-key", "--audit-log", "--base-url"):
                 self.assertIn(flag, proc.stdout)
 
+        orch_help = subprocess.run(
+            [sys.executable, ORCHESTRATOR_SCRIPT, "--help"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=True,
+        )
+        for flag in ("--worktree", "--patch-out", "--require-sandbox", "--allow-fallback-tool-calls", "--init-scratch"):
+            self.assertIn(flag, orch_help.stdout)
+
+        audit_help = subprocess.run(
+            [sys.executable, AUDIT_LOGGER_SCRIPT, "--help"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=True,
+        )
+        self.assertIn("--hmac-key", audit_help.stdout)
+
     def test_02_provider_config_routing_precedence_and_redaction(self):
         # 1. Default local Ollama
         default_cfg = providers.resolve_provider_config(env={})
@@ -424,6 +443,7 @@ class TestPhase3EnterprisePackaging(unittest.TestCase):
         self.assertIn("USER 10001:10001", dockerfile)
         self.assertIn("useradd", dockerfile)
         self.assertIn("/usr/sbin/nologin", dockerfile)
+        self.assertIn("openjdk-21-jdk-headless", dockerfile)
         self.assertIn("HEALTHCHECK", dockerfile)
 
         with open(compose_path, "r", encoding="utf-8") as f:
@@ -556,6 +576,188 @@ class TestPhase3EnterprisePackaging(unittest.TestCase):
             self.assertNotIn(bearer_tok, raw_diag)
             parsed = json.loads(raw_diag)
             self.assertTrue(parsed["audit_verification"]["valid"])
+
+    def test_08_hmac_audit_worktree_redaction_and_guardrails(self):
+        with tempfile.TemporaryDirectory() as td:
+            # 1. Verify HMAC-SHA256 keyed audit logging and tamper/downgrade detection
+            hmac_log = os.path.join(td, "audit_hmac.jsonl")
+            hmac_key = "enterprise-hmac-signing-key-2026"
+            logger = audit_logger.AuditLogger(hmac_log, session_id="hmac-sess-1", hmac_key=hmac_key)
+            logger.log_session_start(
+                workspace=td,
+                provider="bedrock",
+                model="claude",
+                base_url="https://bedrock.internal/v1",
+                sandbox="docker",
+                spec="Test HMAC",
+            )
+            logger.log_session_end(
+                status="approved",
+                turns=2,
+                security_blocks=0,
+                git_diff="diff --git a/a.c b/a.c",
+                token_usage={"prompt_tokens": 120, "completion_tokens": 45, "total_tokens": 165},
+            )
+            ok_valid, errs_valid, cnt = audit_logger.verify_audit_log(hmac_log, hmac_key=hmac_key)
+            self.assertTrue(ok_valid, errs_valid)
+            self.assertEqual(cnt, 2)
+
+            ok_nokey, errs_nokey, _ = audit_logger.verify_audit_log(hmac_log, hmac_key="")
+            self.assertFalse(ok_nokey)
+            self.assertTrue(any("AUDIT_HMAC_KEY" in e for e in errs_nokey), errs_nokey)
+
+            ok_badkey, _, _ = audit_logger.verify_audit_log(hmac_log, hmac_key="wrong-key")
+            self.assertFalse(ok_badkey)
+
+            # 2. Verify log_trajectory secret redaction & locked append
+            traj_path = os.path.join(td, "trajectories.jsonl")
+            secret_tok = "sk-traj-secret-value-42"
+            orchestrator.log_trajectory(
+                traj_path,
+                model="custom-qwen",
+                workspace=td,
+                spec="Fix race",
+                messages=[{"role": "assistant", "content": f"Bearer {secret_tok}"}],
+                git_diff="diff --git a/main.c b/main.c",
+                critic_verdict="APPROVED: ok",
+                turns=2,
+                critic_rejections=0,
+                secrets=(secret_tok,),
+            )
+            with open(traj_path, "r", encoding="utf-8") as f:
+                traj_raw = f.read()
+            self.assertNotIn(secret_tok, traj_raw)
+            self.assertIn("[REDACTED]", traj_raw)
+
+            # 3. Verify --worktree creates isolated git worktree without mutating caller branch
+            repo_dir = os.path.join(td, "src_repo")
+            os.makedirs(repo_dir)
+            subprocess.run(
+                "git init -q && git config user.email 't@local' && git config user.name 'T' "
+                "&& echo 'int main(){return 1;}' > app.c && git add app.c && git commit -m 'init' -q",
+                shell=True,
+                cwd=repo_dir,
+                check=True,
+            )
+            wt_path, wt_meta = orchestrator.create_isolated_worktree(repo_dir)
+            try:
+                self.assertNotEqual(wt_path, os.path.realpath(repo_dir))
+                with open(os.path.join(wt_path, "app.c"), "w", encoding="utf-8") as f:
+                    f.write("int main(){return 0;}\n")
+                with open(os.path.join(repo_dir, "app.c"), "r", encoding="utf-8") as f:
+                    self.assertIn("return 1;", f.read())
+            finally:
+                orchestrator.cleanup_isolated_worktree(wt_meta)
+
+            # 4. Verify orchestrator handles malformed tool JSON, caps no-tool nudges, and meters tokens in audit.jsonl
+            class _MalformedThenIdleHandler(BaseHTTPRequestHandler):
+                call_num = 0
+
+                def log_message(self, format, *args):
+                    pass
+
+                def do_POST(self):
+                    _ = int(self.headers.get("Content-Length", "0"))
+                    self.rfile.read(_)
+                    self.__class__.call_num += 1
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream")
+                    self.end_headers()
+                    if self.__class__.call_num == 1:
+                        chunks = [
+                            {
+                                "id": "c1",
+                                "object": "chat.completion.chunk",
+                                "created": 1732800000,
+                                "model": "mock-guard",
+                                "choices": [
+                                    {
+                                        "index": 0,
+                                        "delta": {
+                                            "role": "assistant",
+                                            "tool_calls": [
+                                                {
+                                                    "index": 0,
+                                                    "id": "tc_bad",
+                                                    "type": "function",
+                                                    "function": {"name": "read_file", "arguments": '{"path": '},
+                                                }
+                                            ],
+                                        },
+                                        "finish_reason": None,
+                                    }
+                                ],
+                            },
+                            {
+                                "id": "c1",
+                                "object": "chat.completion.chunk",
+                                "created": 1732800000,
+                                "model": "mock-guard",
+                                "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}],
+                                "usage": {"prompt_tokens": 25, "completion_tokens": 10, "total_tokens": 35},
+                            },
+                        ]
+                    else:
+                        chunks = [
+                            {
+                                "id": f"c{self.__class__.call_num}",
+                                "object": "chat.completion.chunk",
+                                "created": 1732800000,
+                                "model": "mock-guard",
+                                "choices": [
+                                    {"index": 0, "delta": {"role": "assistant", "content": "just thinking"}, "finish_reason": "stop"}
+                                ],
+                                "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
+                            }
+                        ]
+                    payload = "".join(f"data: {json.dumps(c)}\n\n" for c in chunks) + "data: [DONE]\n\n"
+                    self.wfile.write(payload.encode("utf-8"))
+
+            srv = HTTPServer(("127.0.0.1", 0), _MalformedThenIdleHandler)
+            srv_port = srv.server_address[1]
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            try:
+                guard_audit = os.path.join(td, "guard_audit.jsonl")
+                proc = subprocess.run(
+                    [
+                        sys.executable,
+                        ORCHESTRATOR_SCRIPT,
+                        "--provider",
+                        "openai_compatible",
+                        "--base-url",
+                        f"http://127.0.0.1:{srv_port}/v1",
+                        "--api-key",
+                        "test-key-xyz",
+                        "--model",
+                        "mock-guard",
+                        "--max-turns",
+                        "10",
+                        "--audit-log",
+                        guard_audit,
+                        "--workspace",
+                        repo_dir,
+                        "--worktree",
+                        "--task",
+                        "Fix `app.c`",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=20,
+                    check=True,
+                )
+                self.assertIn("No-tool nudge cap (2) reached", proc.stdout)
+                with open(guard_audit, "r", encoding="utf-8") as f:
+                    rows = [json.loads(line) for line in f if line.strip()]
+                end_ev = [r for r in rows if r["event_type"] == "session_end"][-1]
+                self.assertEqual(end_ev["payload"]["status"], "no_tool_limit")
+                self.assertEqual(end_ev["payload"]["turns"], 4)
+                self.assertEqual(end_ev["payload"]["token_usage"]["total_tokens"], 80)
+                tool_ev = [r for r in rows if r["event_type"] == "tool_call"][0]
+                self.assertTrue(tool_ev["payload"]["blocked"])
+                self.assertIn("Invalid JSON arguments", tool_ev["payload"]["output_preview"])
+            finally:
+                srv.shutdown()
+                srv.server_close()
 
 
 if __name__ == "__main__":

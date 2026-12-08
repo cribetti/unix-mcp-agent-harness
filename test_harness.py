@@ -464,8 +464,18 @@ class TestHarness(unittest.TestCase):
                 f.write("int main(void) { return 0; }\n")
             cmd, timeout = mcp_server.build_test_command(td, sandbox="docker")
             self.assertEqual(cmd[:4], ["docker", "run", "--rm", "--network=none"])
-            self.assertIn(f"{td}:/workspace", cmd)
-            self.assertIn("gcc:14", cmd)
+            for flag in (
+                "10001:10001",
+                "--read-only",
+                "/tmp:rw,noexec,nosuid,size=256m",
+                "--cap-drop=ALL",
+                "--security-opt=no-new-privileges:true",
+                "--pids-limit=256",
+                "--memory=1g",
+                f"{td}:/workspace:rw",
+                "gcc:14",
+            ):
+                self.assertIn(flag, cmd)
             self.assertEqual(timeout, 30)
 
     def test_mcp_cmake_ctest_execution(self):

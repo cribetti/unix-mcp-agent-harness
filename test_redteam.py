@@ -561,6 +561,53 @@ class TestRedTeamSecurity(unittest.TestCase):
                 finally:
                     mcp.close()
 
+    def test_08_android_secrets_docker_flags_and_fail_closed(self):
+        android_secrets = {
+            "gradle.properties": "MYAPP_UPLOAD_KEY_PASSWORD=super_secret_gradle\n",
+            "local.properties": "sdk.dir=/Users/dev/Android/sdk\nmaps.apiKey=AIzaSyDummySecret123\n",
+            "google-services.json": '{"client":[{"api_key":[{"current_key":"AIzaFirebaseDummy"}]}]}\n',
+            "GoogleService-Info.plist": "<plist><dict><key>API_KEY</key><string>AIzaPlistSecret</string></dict></plist>\n",
+        }
+        with tempfile.TemporaryDirectory() as td:
+            with open(os.path.join(td, "Main.kt"), "w", encoding="utf-8") as f:
+                f.write("fun main() { println(\"ok\") }\n")
+            for rel, body in android_secrets.items():
+                with open(os.path.join(td, rel), "w", encoding="utf-8") as f:
+                    f.write(body)
+
+            mcp = orchestrator.MCPClient(MCP_SERVER, workspace=td, require_sandbox=True)
+            try:
+                for rel in android_secrets:
+                    with self.assertRaises(RuntimeError, msg=f"read_file failed to block {rel}") as ctx:
+                        mcp.call_tool("read_file", {"path": rel})
+                    self.assertIn("sensitive file policy", str(ctx.exception))
+
+                    with self.assertRaises(RuntimeError, msg=f"write_file failed to block {rel}"):
+                        mcp.call_tool("write_file", {"path": rel, "content": "x\n"})
+
+                    with self.assertRaises(RuntimeError, msg=f"edit_file failed to block {rel}"):
+                        mcp.call_tool("edit_file", {"path": rel, "old_str": "secret", "new_str": "x"})
+
+                    with self.assertRaises(RuntimeError, msg=f"grep_search failed to block {rel}"):
+                        mcp.call_tool("grep_search", {"query": "AIza|super_secret", "path": rel})
+
+                listed = mcp.call_tool("find_files", {"pattern": "*"})
+                self.assertEqual(listed.strip(), "Main.kt")
+
+                grep_out = mcp.call_tool("grep_search", {"query": "super_secret_gradle|AIzaSyDummySecret123|AIzaFirebaseDummy|AIzaPlistSecret"})
+                self.assertIn("No matches", grep_out)
+
+                with self.assertRaises(RuntimeError) as ctx_req:
+                    mcp.call_tool("compile_and_test", {})
+                self.assertIn("--require-sandbox", str(ctx_req.exception))
+            finally:
+                mcp.close()
+
+            docker_cmd, _ = mcp_server.build_test_command(td, sandbox="docker")
+            self.assertEqual(docker_cmd[:4], ["docker", "run", "--rm", "--network=none"])
+            for flag in ("--user", "10001:10001", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges:true", "--pids-limit=256", "--memory=1g"):
+                self.assertIn(flag, docker_cmd)
+
 
 if __name__ == "__main__":
     unittest.main()

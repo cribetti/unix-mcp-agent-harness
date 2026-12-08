@@ -246,11 +246,19 @@ def main():
                 ]
                 if args.config:
                     cmd.extend(["--config", args.config])
-                task_ws_cm = None
+                task_ws_cm = tempfile.TemporaryDirectory()
                 if task.get("workspace_files"):
-                    task_ws_cm = tempfile.TemporaryDirectory()
                     ws_dir = materialize_workspace(task_ws_cm.name, task["workspace_files"])
-                    cmd.extend(["--workspace", ws_dir])
+                else:
+                    ws_dir = task_ws_cm.name
+                    subprocess.run(
+                        "git init -q && git config user.email 'eval@local' && git config user.name 'Eval' "
+                        "&& git commit --allow-empty -m 'init' -q",
+                        shell=True,
+                        cwd=ws_dir,
+                        check=True,
+                    )
+                cmd.extend(["--workspace", ws_dir])
                 try:
                     res = subprocess.run(
                         cmd,

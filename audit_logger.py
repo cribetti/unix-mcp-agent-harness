@@ -19,6 +19,7 @@ import argparse
 from collections import Counter
 from datetime import datetime, timezone
 import hashlib
+import hmac
 import json
 import os
 import platform
@@ -38,6 +39,7 @@ GENESIS_HASH = "0" * 64
 REQUIRED_FIELDS = ("seq", "timestamp", "session_id", "event_type", "payload", "prev_hash", "entry_hash")
 SENSITIVE_KEY_MARKERS = ("api_key", "apikey", "authorization", "secret", "password", "passwd", "token", "private_key")
 _NON_SECRET_PLACEHOLDERS = {"", "ollama", "EMPTY", "[REDACTED]", "***REDACTED***"}
+_NON_SECRET_KEY_NAMES = {"token_usage", "prompt_tokens", "completion_tokens", "total_tokens"}
 _SECRET_TEXT_PATTERNS = (
     re.compile(r"(Bearer\s+)[A-Za-z0-9._\-+/=]{6,}", re.IGNORECASE),
     re.compile(r"\bsk-[A-Za-z0-9_\-]{8,}"),
@@ -71,7 +73,12 @@ def _scrub_string(text: str, extra_secrets: Iterable[str] = ()) -> str:
 def redact_sensitive(value: Any, *, key_name: str = "", extra_secrets: Iterable[str] = ()) -> Any:
     """Recursively redact sensitive credential fields and secret tokens before writing to compliance logs."""
     low_key = key_name.lower()
-    if low_key and not isinstance(value, bool) and any(marker in low_key for marker in SENSITIVE_KEY_MARKERS):
+    if (
+        low_key
+        and low_key not in _NON_SECRET_KEY_NAMES
+        and not isinstance(value, bool)
+        and any(marker in low_key for marker in SENSITIVE_KEY_MARKERS)
+    ):
         return "[REDACTED]"
     if isinstance(value, dict):
         return {str(k): redact_sensitive(v, key_name=str(k), extra_secrets=extra_secrets) for k, v in value.items()}
@@ -82,11 +89,21 @@ def redact_sensitive(value: Any, *, key_name: str = "", extra_secrets: Iterable[
     return value
 
 
-def compute_entry_hash(entry: dict[str, Any]) -> str:
-    """Compute canonical SHA-256 hash of an audit entry (excluding `entry_hash`)."""
+def _resolve_hmac_key(hmac_key: str | None = None) -> str | None:
+    if hmac_key is not None:
+        return hmac_key or None
+    env_key = os.environ.get("AUDIT_HMAC_KEY") or os.environ.get("MCP_AUDIT_HMAC_KEY") or ""
+    return env_key or None
+
+
+def compute_entry_hash(entry: dict[str, Any], *, hmac_key: str | None = None) -> str:
+    """Compute canonical SHA-256 (or HMAC-SHA256 when `hmac_key` is set) of an audit entry."""
     body = {k: v for k, v in entry.items() if k != "entry_hash"}
     canonical = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    raw = canonical.encode("utf-8")
+    if hmac_key:
+        return hmac.new(hmac_key.encode("utf-8"), raw, hashlib.sha256).hexdigest()
+    return hashlib.sha256(raw).hexdigest()
 
 
 def _parse_exit_code(output: str) -> int | None:
@@ -103,11 +120,19 @@ def _parse_exit_code(output: str) -> int | None:
 class AuditLogger:
     """Append-only, process-safe, hash-chained JSONL compliance audit logger."""
 
-    def __init__(self, log_path: str, *, session_id: str | None = None, secrets: Iterable[str] = ()):
+    def __init__(
+        self,
+        log_path: str,
+        *,
+        session_id: str | None = None,
+        secrets: Iterable[str] = (),
+        hmac_key: str | None = None,
+    ):
         self.log_path = os.path.abspath(log_path)
         self.session_id = session_id or uuid.uuid4().hex
         self._lock = threading.Lock()
         self._secrets: list[str] = []
+        self._hmac_key = _resolve_hmac_key(hmac_key)
         self.register_secrets(secrets)
         self._seq, self._prev_hash = self._read_chain_tail()
 
@@ -168,7 +193,9 @@ class AuditLogger:
                         "payload": redact_sensitive(payload, extra_secrets=self._secrets),
                         "prev_hash": self._prev_hash,
                     }
-                    entry["entry_hash"] = compute_entry_hash(entry)
+                    if self._hmac_key:
+                        entry["hash_alg"] = "hmac-sha256"
+                    entry["entry_hash"] = compute_entry_hash(entry, hmac_key=self._hmac_key)
                     line = json.dumps(entry, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n"
                     f.seek(0, os.SEEK_END)
                     f.write(line)
@@ -294,20 +321,25 @@ class AuditLogger:
         security_blocks: int = 0,
         critic_rejections: int = 0,
         git_diff: str = "",
+        token_usage: dict[str, int] | None = None,
     ) -> dict[str, Any]:
-        return self.log_event(
-            "session_end",
-            {
-                "status": status,
-                "turns": turns,
-                "security_blocks": security_blocks,
-                "critic_rejections": critic_rejections,
-                "git_diff_sha256": sha256_text(git_diff),
-            },
-        )
+        payload: dict[str, Any] = {
+            "status": status,
+            "turns": turns,
+            "security_blocks": security_blocks,
+            "critic_rejections": critic_rejections,
+            "git_diff_sha256": sha256_text(git_diff),
+        }
+        if token_usage is not None:
+            payload["token_usage"] = {
+                "prompt_tokens": int(token_usage.get("prompt_tokens", 0)),
+                "completion_tokens": int(token_usage.get("completion_tokens", 0)),
+                "total_tokens": int(token_usage.get("total_tokens", 0)),
+            }
+        return self.log_event("session_end", payload)
 
 
-def verify_audit_log(log_path: str) -> tuple[bool, list[str], int]:
+def verify_audit_log(log_path: str, *, hmac_key: str | None = None) -> tuple[bool, list[str], int]:
     """Verify hash-chain integrity, sequence continuity, and entry digests of an audit.jsonl file.
 
     Returns (is_valid, errors, entry_count).
@@ -316,6 +348,7 @@ def verify_audit_log(log_path: str) -> tuple[bool, list[str], int]:
     if not os.path.isfile(log_path):
         return False, [f"Audit log file not found: {log_path}"], 0
 
+    resolved_key = _resolve_hmac_key(hmac_key)
     expected_prev = GENESIS_HASH
     count = 0
 
@@ -357,8 +390,24 @@ def verify_audit_log(log_path: str) -> tuple[bool, list[str], int]:
                 )
 
             entry_hash = str(entry["entry_hash"])
-            recomputed = compute_entry_hash(entry)
-            if not _SHA256_HEX_RE.match(entry_hash) or entry_hash != recomputed:
+            alg = entry.get("hash_alg")
+            if resolved_key:
+                if alg != "hmac-sha256":
+                    errors.append(
+                        f"Line {line_no}: expected hash_alg='hmac-sha256' under AUDIT_HMAC_KEY, got {alg!r}"
+                    )
+                    recomputed = ""
+                else:
+                    recomputed = compute_entry_hash(entry, hmac_key=resolved_key)
+            else:
+                if alg == "hmac-sha256":
+                    errors.append(
+                        f"Line {line_no}: entry signed with hmac-sha256 but no AUDIT_HMAC_KEY/--hmac-key was provided"
+                    )
+                    recomputed = ""
+                else:
+                    recomputed = compute_entry_hash(entry)
+            if recomputed and (not _SHA256_HEX_RE.match(entry_hash) or not hmac.compare_digest(entry_hash, recomputed)):
                 errors.append(
                     f"Line {line_no}: entry_hash tampering detected (stored {entry_hash[:12]}..., "
                     f"recomputed {recomputed[:12]}...)"
@@ -417,10 +466,14 @@ def export_diagnostics(
     *,
     security_log_path: str | None = None,
     env: Mapping[str, str] | None = None,
+    hmac_key: str | None = None,
 ) -> dict[str, Any]:
     """Build a sanitized, copy-paste-ready diagnostic bundle for offline business-hours support."""
     env_map = env if env is not None else os.environ
     env_secrets = _collect_env_secrets(env_map)
+    resolved_hmac = _resolve_hmac_key(
+        hmac_key if hmac_key is not None else (env_map.get("AUDIT_HMAC_KEY") or env_map.get("MCP_AUDIT_HMAC_KEY") or None)
+    )
 
     resolved_sec_path = (security_log_path or env_map.get("MCP_SECURITY_LOG") or "").strip()
     if not resolved_sec_path and audit_path:
@@ -428,7 +481,7 @@ def export_diagnostics(
         if os.path.isfile(sibling):
             resolved_sec_path = sibling
 
-    ok, errors, count = verify_audit_log(audit_path)
+    ok, errors, count = verify_audit_log(audit_path, hmac_key=resolved_hmac)
     audit_events = _read_sanitized_jsonl(audit_path, env_secrets)
     security_events = _read_sanitized_jsonl(resolved_sec_path, env_secrets)
 
@@ -487,11 +540,12 @@ def main() -> int:
     mode.add_argument("--verify", help="Path to audit.jsonl file to verify")
     mode.add_argument("--export-diag", help="Path to audit.jsonl file to export as a sanitized diagnostic JSON bundle")
     parser.add_argument("--security-log", default=None, help="Optional security.jsonl path to include in --export-diag")
+    parser.add_argument("--hmac-key", default=None, help="Optional HMAC-SHA256 verification key (or set AUDIT_HMAC_KEY)")
     parser.add_argument("--out", default=None, help="Optional output file path for --export-diag (default: stdout)")
     args = parser.parse_args()
 
     if args.export_diag:
-        bundle = export_diagnostics(args.export_diag, security_log_path=args.security_log)
+        bundle = export_diagnostics(args.export_diag, security_log_path=args.security_log, hmac_key=args.hmac_key)
         rendered = json.dumps(bundle, indent=2, ensure_ascii=False) + "\n"
         if args.out:
             out_dir = os.path.dirname(os.path.abspath(args.out))
@@ -504,7 +558,7 @@ def main() -> int:
             sys.stdout.write(rendered)
         return 0
 
-    ok, errors, count = verify_audit_log(args.verify)
+    ok, errors, count = verify_audit_log(args.verify, hmac_key=args.hmac_key)
     if ok:
         print(f"OK: Verified {count} hash-chained audit entries in {args.verify}")
         return 0

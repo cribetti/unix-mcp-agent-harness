@@ -7,24 +7,24 @@ Project instructions and architectural reference for AI agents operating in this
 `unix-mcp-agent-harness` is a local, systems-engineered Coder + Critic agent harness built on two zero-framework Python components:
 
 - **`orchestrator.py` (Dual-Agent Loop & OpenAI-Compatible Client):**
-  - Connects to a local Ollama endpoint (`http://localhost:11434/v1` by default; `qwen3:8b` default, also supports `qwen2.5-coder:7b` and `qwen3:14b` with `reasoning_effort="none"` to suppress thinking stalls).
-  - Streams responses live with a 1-second ticking heartbeat (`threading.Thread`), `max_tokens=4096`, and consecutive duplicate non-test tool-call guarding.
-  - Supports both native OpenAI `delta.tool_calls` and raw JSON tool-call lines emitted in `msg.content` (`extract_fallback_tool_calls`).
+  - Connects to Ollama, vLLM, Bedrock, Vertex AI, Azure OpenAI, or OpenRouter (`providers.py`) with `reasoning_effort="none"`, `max_tokens=4096`, safe JSON tool-argument parsing, consecutive no-tool caps (max 2), loop/duplicate detection (including unchanged `compile_and_test`), Critic build reuse, and token metering (`session_end.token_usage`).
+  - Disables raw text `extract_fallback_tool_calls()` parsing by default (opt-in via `--allow-fallback-tool-calls`).
   - **Workspace Modes:**
-    - Clean-room mode (default when `--workspace` is omitted): wipes and re-initializes `./workspace` with a fresh git repo (`init_workspace`).
-    - External repository mode (`--workspace <path>`): preserves the target repository without wiping, injects the initial `find_files('*')` listing into the user prompt, and forwards `--workspace` to `mcp_server.py`.
+    - Isolated scratch mode (default when `--workspace` is omitted): initializes an ephemeral temp git repo (explicit `./workspace` reset requires `--init-scratch`).
+    - External repository mode (`--workspace <path>`): preserves the target repository without wiping, injects initial `find_files('*')`, and supports `--worktree` (`MCP_ISOLATED_WORKTREE=1`) to isolate edits in a temporary `git worktree` and emit a `.patch` artifact without mutating the source branch.
     - Automatically loads `AGENTS.md` from the target workspace root into both the Coder and Critic system prompts.
+  - **Locked Trajectory Logging:** `log_trajectory()` uses `fcntl.flock` and `audit_logger.redact_sensitive()` to prevent corruption and secret leakage.
   - **Deterministic Critic Gate (`run_critic`):**
-    - Triggered whenever `compile_and_test` returns `EXIT_CODE: 0`.
-    - Runs in a fresh context (`temperature=0.0`) auditing `SPEC`, `TEST OUTPUT` (`compile_and_test`), and `GIT DIFF` (`git_diff`).
+    - Triggered whenever `compile_and_test` returns `EXIT_CODE: 0` (reusing verified build output when workspace state is unchanged).
+    - Runs in a fresh context (`temperature=0.0`) auditing `SPEC`, `TEST OUTPUT`, and `GIT DIFF`.
     - Capped at `2` Critic rejections before halting cleanly.
 
 - **`mcp_server.py` (v0.2.0 — JSON-RPC 2.0 `stdio` MCP Server):**
   - Exposes `unix-sandbox-mcp` (`protocolVersion: 2024-11-05`) over `stdin`/`stdout`.
   - Spawned as a subprocess by `MCPClient` in `orchestrator.py`.
-  - Supports `--sandbox host` (default) or `--sandbox docker` (`docker run --rm --network=none`) for `compile_and_test`.
+  - Supports `--sandbox host` (default) or `--sandbox docker` (`docker run --rm --network=none --user 10001:10001 --read-only --cap-drop=ALL --security-opt=no-new-privileges:true ...`, plus `--require-sandbox` fail-closed mode) for `compile_and_test`.
 
-- **`rlvr_mlx.py` (Layer 4 RLVR Dataset Exporter & Apple MLX LoRA Runner):**
+- **`rlvr_mlx.py` (Rejection-Sampling SFT Exporter & Apple MLX LoRA Runner):**
   - Reads Critic-approved, `EXIT_CODE: 0` runs logged to `trajectories.jsonl` by `orchestrator.py` (`--trajectories`), filtering legacy `"git_diff": "No changes."` rows by default.
   - Preserves structured `tool_calls` and OpenAI `tools` schemas for `chat_template.jinja` parity (`mlx_data/train.jsonl`, `mlx_data/valid.jsonl`), auto-unloads Ollama models (`ollama stop`), trains 8-bit base (`mlx-community/Qwen2.5-Coder-7B-Instruct-8bit`) with `AdamW` (`eps=1e-5`, `max_seq_length=8192`, `--grad-checkpoint`), checks finite weights (`verify_adapter_finite()`), fuses adapters (`--fuse`), exports `.gguf` (`--export-gguf` + `--quantize Q4_K_M` via `llama-quantize`), and writes `Modelfile.custom`.
 
@@ -48,7 +48,7 @@ All filesystem tools in `mcp_server.py` are strictly confined to `WORKSPACE`:
 - **Workspace Resolution (`resolve_workspace`):** Reads `--workspace <path>` (or `MCP_WORKSPACE` env var, defaulting to `./workspace`) and canonicalizes it via `os.path.realpath(os.path.abspath(...))`.
 - **Symlink-Safe Path Jail (`safe_path`):**
   - Resolves the full candidate path via `os.path.realpath(candidate)` (covering both parent directories, chained/dangling symlinks, and leaf symlinks, while supporting non-existent target files for `write_file`).
-  - Blocks null bytes (`\x00` / `%00`), URL/double-URL-encoded traversal, home-relative (`~`) paths, prefix-collision sibling paths, and sensitive files/directories (`is_sensitive_path()`: `.env*`, `.git`, `.ssh`, `.aws`, `.gnupg`, credentials, keystores, `.pem`/`.key`/`.p12`/`.jks`, plus client-configurable globs via `MCP_EXTRA_BLOCKED_PATHS` / `--extra-blocked-paths` / `security.extra_blocked_paths` in `providers.load_runtime_config()`).
+  - Blocks null bytes (`\x00` / `%00`), URL/double-URL-encoded traversal, home-relative (`~`) paths, prefix-collision sibling paths, and sensitive files/directories (`is_sensitive_path()`: `.env*`, `.git`, `.ssh`, `.aws`, `.gnupg`, credentials, keystores, `gradle.properties`, `local.properties`, `google-services.json`, `GoogleService-Info.plist`, `.pem`/`.key`/`.p12`/`.jks`, plus client-configurable globs via `MCP_EXTRA_BLOCKED_PATHS` / `--extra-blocked-paths` / `security.extra_blocked_paths` in `providers.load_runtime_config()`).
   - Enforces `os.path.commonpath([WORKSPACE, target]) == WORKSPACE` across `read_file`, `write_file`, `edit_file`, `find_files`, and `grep_search`.
   - Any breach emits a structured JSON `security_violation` event (`stderr` + optional `--security-log` / `MCP_SECURITY_LOG`) and raises `SecurityViolationError` (`ValueError`).
 - **Build/Socket Guard (`validate_compile_workspace`):** `compile_and_test` rejects arguments, shell-metacharacter/flag filenames, poisoned `gradlew`/`CMakeLists.txt`/`Makefile`/`package.json`/`pyproject.toml`/`Cargo.toml`/`go.mod`, poisoned polyglot process calls, and raw socket/network egress calls (`SOCKET_EGRESS_PATTERNS`).
