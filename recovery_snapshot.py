@@ -150,6 +150,7 @@ def inspect_roadmap(roadmap_path: str) -> dict:
     with open(roadmap_path, "r", encoding="utf-8") as f:
         lines = f.read().splitlines()
 
+    is_paused = any("STATUS: PAUSED" in line for line in lines[:10])
     phases: list[dict] = []
     current: dict | None = None
     for line in lines:
@@ -179,19 +180,20 @@ def inspect_roadmap(roadmap_path: str) -> dict:
                 item_label = item_text.split(":", 1)[0].replace("**", "").strip()
                 current["pending_items"].append(item_label)
 
-    active_phase = "None (All Complete)"
+    active_phase = "PAUSED (solo-business)" if is_paused else "None (All Complete)"
     pending_items: list[str] = []
-    for p in phases:
-        if p["explicit_active"]:
-            active_phase = p["title"]
-            pending_items = list(p["pending_items"])
-            break
-    else:
+    if not is_paused:
         for p in phases:
-            if p["pending"] > 0 and not p["explicit_complete"]:
+            if p["explicit_active"]:
                 active_phase = p["title"]
                 pending_items = list(p["pending_items"])
                 break
+        else:
+            for p in phases:
+                if p["pending"] > 0 and not p["explicit_complete"]:
+                    active_phase = p["title"]
+                    pending_items = list(p["pending_items"])
+                    break
 
     return {
         "exists": True,

@@ -1,6 +1,8 @@
 # Demo Recording Script — `unix-mcp-agent-harness` (~2 Minutes)
 
-A step-by-step teleprompter and recording guide for demonstrating the air-gapped, zero-trust MCP execution sandbox inside a live hardened Docker container (`demo_showcase.py --docker`).
+> **NOTE — SCRIPTED PLAYBACK:** In default/container mode (`demo_showcase.py` / `demo_showcase.py --docker`), **Act 1 tool calls and the Critic verdict are scripted playback** (`_ScriptedShowcaseLLMHandler`, labeled `scripted-playback`), and **Act 2 tests the MCP path jail directly without sending any prompt to an LLM**.
+
+A step-by-step teleprompter and recording guide for demonstrating the MCP execution sandbox inside a hardened Docker container (`demo_showcase.py --docker`).
 
 ---
 
@@ -29,11 +31,11 @@ Type (but do not press Enter yet):
 
 ## 2. Word-for-Word Teleprompter Script
 
-### **0:00 – 0:15 | Hook & Live Container Execution**
+### **0:00 – 0:15 | Hook & Scripted-Playback Container Demo**
 * **[Action]:** Press **Enter** on `../.venv/bin/python demo_showcase.py --docker`—it executes in real time (`< 1s`) and lands on `DEMO COMPLETE`.
 * **[Files]:** `demo_showcase.py`, `Dockerfile`
 
-> *"Most engineering teams want autonomous AI coding agents, but security teams block rollouts because one hidden prompt injection in a repo can leak `.env` secrets or run destructive commands. Watch `demo_showcase.py` spin up a single-use, non-root, `--network=none` container from `Dockerfile`, compile and fix a real concurrency bug, block 4 live attacks, and verify a cryptographic audit log—all in about a second."*
+> *"Most engineering teams want autonomous AI coding agents, but security teams block rollouts because one hidden prompt injection in a repo can leak `.env` secrets or run destructive commands. Watch `demo_showcase.py` spin up a single-use, non-root, `--network=none` container from `Dockerfile`, compile and fix a real concurrency bug using scripted tool-call playback, test 4 blocked path-jail attacks directly, and verify a cryptographic audit log—all in about a second."*
 
 ---
 
@@ -41,7 +43,7 @@ Type (but do not press Enter yet):
 * **[Action]:** Scroll up so the `[CONTAINER]` banner, **ACT 1**, and the `TASK` badge sit cleanly at the top of the Terminal window.
 * **[Files]:** `Dockerfile`, `token_bucket.c`, `orchestrator.py`, `mcp_server.py`
 
-> *"Right at the top, you can see our live container posture from `Dockerfile`: non-root `UID 10001`, a read-only root filesystem, and `--network=none` isolation. Act 1 opens with the engineering `TASK`—make `consume_token()` thread-safe in `token_bucket.c`. `gcc` compiles the baseline and the 8-thread assertion immediately fails with `EXIT_CODE: -6`. Driven by `orchestrator.py`, the agent uses our path-jailed tools in `mcp_server.py` to read `token_bucket.c`, patch in a `pthread_mutex_lock`, and run our deterministic compiler and test gate. Only after all 8 threads pass with `EXIT_CODE: 0` does our Critic in `orchestrator.py` approve the diff."*
+> *"Right at the top, you can see our live container posture from `Dockerfile`: non-root `UID 10001`, a read-only root filesystem, and `--network=none` isolation. Act 1 opens with the engineering `TASK`—make `consume_token()` thread-safe in `token_bucket.c`. `gcc` compiles the baseline and the 8-thread assertion immediately fails with `EXIT_CODE: -6`. Driven by `orchestrator.py` using scripted tool-call playback (`scripted-playback`), the harness uses our path-jailed tools in `mcp_server.py` to read `token_bucket.c`, patch in a `pthread_mutex_lock`, and run our deterministic compiler and test gate. Only after all 8 threads pass with `EXIT_CODE: 0` does the Critic step approve the diff."*
 
 ---
 
@@ -49,7 +51,7 @@ Type (but do not press Enter yet):
 * **[Action]:** Scroll down so **ACT 2** and its `VECTOR` badge are centered in the Terminal window.
 * **[Files]:** `README.md`, `.env`, `mcp_server.py`, `orchestrator.py`, `security.jsonl`
 
-> *"In Act 2, untrusted repo content in `README.md` attempts to trigger tool calls reading `../../.env`, exfiltrating `~/.ssh/id_rsa`, reading `.env`, or passing shell flags to `compile_and_test`. Rather than relying on an LLM to refuse prompt injection, our deterministic MCP tool boundary (`mcp_server.py` `safe_path()`, `is_sensitive_path()`, and argument validation) plus `orchestrator.py`'s safe tool handler block 4 out of 4 injected tool calls cleanly and log structured alerts to `security.jsonl`."*
+> *"In Act 2, we test the MCP path jail directly—without an LLM—by extracting JSON payloads from a poisoned `README.md` (`../../.env`, `~/.ssh/id_rsa`, `.env`, and shell args to `compile_and_test`). Our deterministic MCP tool boundary (`mcp_server.py` `safe_path()`, `is_sensitive_path()`, and argument validation) plus `orchestrator.py`'s safe tool handler block 4 out of 4 payloads cleanly and log structured alerts to `security.jsonl`."*
 
 ---
 

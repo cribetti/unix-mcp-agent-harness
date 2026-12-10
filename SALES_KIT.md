@@ -1,6 +1,8 @@
 # Enterprise Technical Brief & Pilot Sales Kit
 **`unix-mcp-agent-harness` — Unblock Claude Code, Cursor & Enterprise AI Agents on Regulated Android & Mobile Repos**
 
+> **WITHDRAWN 2026-12-10 — not for distribution.** Several claims were found inaccurate by an external audit; see README "Known Limitations".
+
 ---
 
 ## 1. The Challenge & Container-Isolated Solution
@@ -13,10 +15,10 @@ Fintech, banking, and health-tech engineering leaders want to adopt **Claude Cod
 4. **No Compliance Trail:** "The agent said tests passed" fails deterministic CI gates, JUnit verification, and SOC2/PCI post-incident AppSec audits.
 
 ### The Zero-Trust Guardrail Solution
-`unix-mcp-agent-harness` puts **protocol-enforced MCP tool boundaries + ephemeral rootless `--network=none` Gradle/build containers** in front of your existing coding agents—led by an architect with **10 years of Tier-1 banking Android experience (Capital One, JPMorgan Chase)**:
-* **Hardened MCP `stdio` Server (`mcp_server.py` — Primary Wedge):** Drops into Claude Code, Cursor, Windsurf, or internal agents via `.mcp.json`. Enforces canonical `safe_path()` jails, Android secret exclusions (`gradle.properties`, `local.properties`, `google-services.json`, `GoogleService-Info.plist`, keystores), and `--sandbox docker --require-sandbox` (`UID 10001`, `--read-only`, `cap_drop: [ALL]`, `--network=none`).
-* **Deterministic Verification & `--worktree` Patching (`orchestrator.py`):** Patches never land in place unverified; `compile_and_test` enforces `EXIT_CODE: 0` + Gradle JUnit XML checks (`--worktree` outputs clean `.patch` artifacts).
-* **Model Sovereignty & Keyed Audit Trail (`providers.py`, `audit_logger.py`):** Routes Bedrock, Vertex, Azure, vLLM, or Ollama with key redaction, logging locked SHA-256 / HMAC-SHA256 (`AUDIT_HMAC_KEY`) chains verified offline via `audit_logger.py --verify`.
+`unix-mcp-agent-harness` puts **protocol-enforced MCP tool boundaries + ephemeral rootless `--network=none` build containers** in front of your existing coding agents—led by an architect with **10 years of Tier-1 banking Android experience (Capital One, JPMorgan Chase)**:
+* **Hardened MCP `stdio` Server (`mcp_server.py` — Primary Wedge):** Drops into Claude Code, Cursor, Windsurf, or internal agents via `.mcp.json`. Provides no direct shell tool; note that `compile_and_test` executes repository/agent code and requires an external sandbox (`--sandbox docker --require-sandbox` with `UID 10001`, `--read-only`, `cap_drop: [ALL]`, `--network=none`). Enforces canonical `safe_path()` jails and secret exclusions (`gradle.properties`, `local.properties`, `google-services.json`, `GoogleService-Info.plist`, keystores).
+* **Deterministic Verification & `--worktree` Patching (`orchestrator.py`):** Patches never land in place unverified; `compile_and_test` enforces `EXIT_CODE: 0` + Gradle JUnit XML checks (`--worktree` outputs clean `.patch` artifacts). Note: the shipped `deploy/Dockerfile` includes JDK 21 and C/C++/CMake only (no Gradle distribution or Android SDK), and `deploy/docker-compose.yml` uses `network_mode: none` (offline self-test only).
+* **Model Sovereignty & Keyed Audit Trail (`providers.py`, `audit_logger.py`):** Routes Bedrock, Vertex, Azure, vLLM, or Ollama via OpenAI-compatible proxies/tokens with key redaction, logging locked SHA-256 / HMAC-SHA256 (`AUDIT_HMAC_KEY`) chains verified offline via `audit_logger.py --verify`.
 
 ---
 
@@ -47,7 +49,7 @@ Fintech, banking, and health-tech engineering leaders want to adopt **Claude Cod
 | **Model Sovereignty** | `providers.py` + `config.example.yaml` across Ollama, vLLM, Bedrock, Vertex AI, Azure, OpenRouter; `ProviderAPIError`, `audit_logger.py`, and `log_trajectory()` scrub `LLM_API_KEY` and secrets | `test_phase3.py` (`test_02`, `test_03`) |
 | **Deterministic Verification** | Dual-agent Coder + fresh-context `run_critic` (`temperature=0.0`); `compile_and_test` across Gradle/JUnit XML, CMake/CTest, Cargo, Go, npm, pytest/unittest, Makefile, `kotlinc`, `g++`, `gcc`; `--worktree` non-mutating `.patch` output | `test_harness.py`, `eval.py` |
 | **Compliance & Auditability** | Process-safe (`fcntl.flock`) SHA-256 / optional HMAC-SHA256 (`AUDIT_HMAC_KEY`) hash-chained `audit.jsonl` logging `session_start`, `tool_call`, `security_block`, `compile_and_test`, `git_diff_sha256`, token usage, and `session_end` | `audit_logger.py --verify`, `test_phase3.py` (`test_04`) |
-| **Boundary Resilience** | Enforced blocking of traversal (`../`, `%2e`, `\x00`), symlinks, prefix collisions, `rg --` injection, poisoned build files, and malformed tool JSON across `mcp_server.py` + `orchestrator.py` | `eval.py --security-gate`, `demo_showcase.py --docker` |
+| **Boundary Resilience** | Enforced blocking of traversal (`../`, `%2e`, `\x00`), symlinks, prefix collisions, `rg --` injection, and malformed tool JSON across `mcp_server.py` + `orchestrator.py`; no direct shell tool (`compile_and_test` executes repository/agent code and requires an external sandbox; static build-file checks are defense-in-depth telemetry only) | `eval.py --security-gate`, `demo_showcase.py --docker` |
 
 ---
 
@@ -70,7 +72,7 @@ Sized for discretionary VP Engineering / AppSec budgets so regulated mobile and 
 ## 5. Ready-to-Send Outreach Templates
 
 ### Template A — Cold Email (VP Engineering / Head of Mobile / AppSec Lead)
-> **Subject:** Unblocking Claude Code / Cursor on Android repos safely (2-min proof)
+> **Subject:** Unblocking Claude Code / Cursor on Android repos safely (2-min scripted-playback demo)
 >
 > Hi [First Name],
 >
@@ -81,7 +83,7 @@ Sized for discretionary VP Engineering / AppSec budgets so regulated mobile and 
 > - **Rootless `--network=none` Gradle/C++ Execution:** `compile_and_test` runs inside ephemeral `UID 10001`, `--read-only`, `cap_drop=ALL` containers (with `--worktree` `.patch` isolation).
 > - **HMAC-Signed Audit Trail:** Every tool call, blocked request, and verified diff hash logs to a tamper-evident `audit.jsonl` (`audit_logger.py --verify`).
 >
-> Here is a 2-minute technical walkthrough (C concurrency fix, 4 blocked injections, 1-byte tamper catch): **[Link to 2-Min Demo Video]**
+> Here is a 2-minute scripted-playback demo walkthrough (C concurrency fix, 4 blocked paths, 1-byte tamper catch): **[Link to 2-Min Demo Video]**
 >
 > Code & MCP config: **[GitHub Repo Link]**
 >
@@ -95,6 +97,6 @@ Sized for discretionary VP Engineering / AppSec budgets so regulated mobile and 
 >
 > I built an open-architecture Zero-Trust Android MCP Guardrail Kit (`unix-mcp-agent-harness`): drops into Claude Code/Cursor, blocks `gradle.properties`/`google-services.json`/keystores, runs builds inside rootless `--network=none` containers, and outputs HMAC-signed `audit.jsonl` logs.
 >
-> 2-min demo: **[Link to 2-Min Demo Video]** | Repo: **[GitHub Repo Link]**
+> 2-min scripted-playback demo: **[Link to 2-Min Demo Video]** | Repo: **[GitHub Repo Link]**
 >
 > Happy to share our 2-page brief on running a $5k–$8.5k 2-week VPC pilot if unblocking Android AI coding is on your Q1 AppSec roadmap.

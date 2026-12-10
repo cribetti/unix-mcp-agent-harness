@@ -469,7 +469,7 @@ def run_demo(*, pace: float = 0.0, use_color: bool = True, live_llm: bool = Fals
     if live_llm:
         ui.info("MODE", "Live LLM inference | Live gcc, MCP safe_path() jail, & audit CLI")
     else:
-        ui.info("MODE", "Deterministic tool-call playback | Live gcc, MCP safe_path() jail, & audit CLI")
+        ui.info("MODE", "SCRIPTED PLAYBACK — LLM tool calls are pre-recorded (model: scripted-playback)")
     if os.environ.get("MCP_IN_DOCKER") == "1":
         ui.ok("CONTAINER", verify_container_posture())
 
@@ -492,7 +492,7 @@ def run_demo(*, pace: float = 0.0, use_color: bool = True, live_llm: bool = Fals
                 provider="openai_compatible",
                 base_url=f"http://127.0.0.1:{port}/v1",
                 api_key="demo-vpc-token",
-                model="custom-qwen-7b-q4_k_m",
+                model="scripted-playback",
             )
 
         client = providers.create_openai_client(provider_cfg)

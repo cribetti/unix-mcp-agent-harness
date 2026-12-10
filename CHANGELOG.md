@@ -2,6 +2,16 @@
 
 All notable milestones for the air-gapped Coder + Critic MCP harness and SFT/evaluation pipeline are documented in this file.
 
+## [Portfolio Freeze] — 2026-12-10 — Project frozen as portfolio; sales claims withdrawn/corrected per external audit
+- **Portfolio Freeze & Documentation Honesty (`README.md`, `SALES_KIT.md`, `SALES_KIT.pdf`, `DEMO_SCRIPT.md`, `AGENTS.md`):**
+  - Frozen `agent-lab` / `unix-mcp-agent-harness` as a personal research lab and portfolio piece following the 2026-12-08 external audit (`../audit_2026-12-08/01_AUDIT_REPORT.md`); commercial/product work paused in favor of `../solo-business/`.
+  - Added a `WITHDRAWN 2026-12-10` banner to `SALES_KIT.md` (and regenerated `SALES_KIT.pdf`), clarified `compile_and_test` code execution vs. static guards, and relabeled demo references as scripted-playback.
+  - Added `Known Limitations` to `README.md` detailing audit findings 1–4 with exact file/function references and annotated eval results (`n=6`, `n=20`) as not statistically significant.
+- **Scripted-Playback Demo Clarity (`demo_showcase.py`, `DEMO_SCRIPT.md`, `test_phase3.py`):**
+  - Added a top scripted-playback banner to `DEMO_SCRIPT.md`, updated `demo_showcase.py` scripted mode output to print `SCRIPTED PLAYBACK — LLM tool calls are pre-recorded` with `model="scripted-playback"`, and updated `test_phase3.py` `test_06_demo_showcase_end_to_end`.
+- **Snapshot Parser (`recovery_snapshot.py`):**
+  - Updated `inspect_roadmap()` to recognize `STATUS: PAUSED` in `COMMERCIAL_ROADMAP.md` and report `Active Milestone: PAUSED (solo-business)`.
+
 ## [Phase 4 Commercial Positioning] — 2026-12-08 — Android/Mobile AI Guardrail Wedge & 1-Command MCP Integration
 - **Commercial Wedge & Pricing Alignment (`SALES_KIT.md`, `SALES_KIT.pdf`, `COMMERCIAL_ROADMAP.md`):**
   - Repositioned primary enterprise wedge around **Unblocking Claude Code, Cursor & Enterprise AI Agents on Regulated Android & Mobile Repos** (highlighting protection of `gradle.properties`, `local.properties`, `google-services.json`, `GoogleService-Info.plist`, keystores, rootless `--network=none` Gradle/JUnit execution, and HMAC-signed `audit.jsonl` compliance trails).

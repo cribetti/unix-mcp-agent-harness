@@ -484,6 +484,7 @@ class TestPhase3EnterprisePackaging(unittest.TestCase):
         with redirect_stdout(buf):
             result = demo_showcase.run_demo(pace=0.0, use_color=False, live_llm=False)
         out = buf.getvalue()
+        self.assertIn("SCRIPTED PLAYBACK — LLM tool calls are pre-recorded", out)
         self.assertIn("[TASK] Fix the race condition in token_bucket.c", out)
         self.assertIn("[VECTOR] Agent inspects untrusted repo README.md", out)
         self.assertIn("[VERIFY] Offline compliance check:", out)

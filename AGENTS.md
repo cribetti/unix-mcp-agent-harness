@@ -1,5 +1,7 @@
 # AGENTS.md — `unix-mcp-agent-harness`
 
+> **Project Status (2026-12-10):** Frozen as a personal research lab and portfolio piece (not a commercial product). See root [AGENTS.md](../AGENTS.md) and [README.md](README.md#known-limitations).
+
 Project instructions and architectural reference for AI agents operating in this repository.
 
 ## 1. Architecture Overview
